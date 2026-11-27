@@ -1,0 +1,183 @@
+<div class="app-layout">
+  <!-- Sidebar Escura UniRV -->
+  <aside class="sidebar">
+    <div class="brand-box">
+      <div class="brand-logo">TV</div>
+      <div>
+        <div class="brand-title">Tabela de Vida</div>
+        <div class="brand-sub">Fator-Chave &amp; Ecologia</div>
+      </div>
+    </div>
+
+    <div class="context-card">
+      @if (selecaoCtx.culturaAtiva(); as cult) {
+        <img [src]="cult.icone" [alt]="cult.nome" class="ctx-thumb" />
+      }
+      <div class="ctx-meta">
+        <div class="ctx-cultura">{{ lifeTable.cenarioAtivo()?.culturaNome || selecaoCtx.culturaAtiva()?.nome || 'Carregando...' }}</div>
+        <div class="ctx-praga">{{ lifeTable.cenarioAtivo()?.pragaNome || selecaoCtx.pragaAtiva()?.nome || '—' }}</div>
+        <div class="ctx-sci">{{ lifeTable.cenarioAtivo()?.pragaCientifico || selecaoCtx.pragaAtiva()?.nomeCientifico || '' }}</div>
+      </div>
+      <button type="button" class="alterar-btn" (click)="abrirAssistente()">
+        Alterar
+      </button>
+    </div>
+
+    <div class="nav-section-label">CENTRALIZADOR DE CENÁRIOS</div>
+    <button
+      type="button"
+      class="nav-item"
+      [class.active]="lifeTable.activeTab() === 0"
+      (click)="selectTab(0)"
+    >
+      <span class="nav-num">00</span>
+      <span class="nav-texts">
+        <strong>Central de Cenários</strong>
+        <small>Marchas analíticas ({{ lifeTable.cenarios().length }})</small>
+      </span>
+    </button>
+
+    <div class="nav-section-label">ETAPAS DA MARCHA ANALÍTICA</div>
+
+    <button
+      type="button"
+      class="nav-item"
+      [class.active]="lifeTable.activeTab() === 1"
+      (click)="selectTab(1)"
+    >
+      <span class="nav-num">01</span>
+      <span class="nav-texts">
+        <strong>Coleta &amp; Amostras</strong>
+        <small>Entrada de dados e mapa</small>
+      </span>
+    </button>
+
+    <button
+      type="button"
+      class="nav-item"
+      [class.active]="lifeTable.activeTab() === 2"
+      (click)="selectTab(2)"
+    >
+      <span class="nav-num">02</span>
+      <span class="nav-texts">
+        <strong>Tabela de Vida</strong>
+        <small>Por talhão (Lₓ, dₓ, 100qₓ, kₓ)</small>
+      </span>
+    </button>
+
+    <button
+      type="button"
+      class="nav-item"
+      [class.active]="lifeTable.activeTab() === 3"
+      (click)="selectTab(3)"
+    >
+      <span class="nav-num">03</span>
+      <span class="nav-texts">
+        <strong>Tabela Média &amp; MI</strong>
+        <small>Média ± EP &amp; Indispensável</small>
+      </span>
+    </button>
+
+    <div class="sidebar-stats">
+      <div class="stat-line">
+        <span>Talhões ativos</span>
+        <strong class="mono">{{ lifeTable.plots().length }}</strong>
+      </div>
+      <div class="stat-line">
+        <span>Amostras / talhão</span>
+        <strong class="mono">{{ lifeTable.plots()[0]?.amostras?.length || 0 }}</strong>
+      </div>
+      <div class="stat-line">
+        <span>Fases</span>
+        <strong class="mono">{{ lifeTable.stages().length }}</strong>
+      </div>
+      <div class="stat-line">
+        <span>Estágio Crítico</span>
+        @if (lifeTable.criticalStageSummary(); as crit) {
+          <span class="crit-pill">{{ crit.stageName }}</span>
+        } @else {
+          <span class="crit-pill">—</span>
+        }
+      </div>
+      <div class="ref-footer">Varley &amp; Gradwell / Podoler &amp; Rogers</div>
+    </div>
+  </aside>
+
+  <!-- Área Principal -->
+  <div class="main-area">
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="breadcrumb">Sistema de Tabela de Vida /</div>
+        <h1 class="page-heading">{{ tabTitle() }}</h1>
+      </div>
+
+      <div class="topbar-actions">
+        <button type="button" class="pill-btn" (click)="selectTab(0)">
+          Central de Cenários ({{ lifeTable.cenarios().length }})
+        </button>
+
+        @if (lifeTable.cenarioAtivo(); as cen) {
+          <span class="context-pill">
+            {{ cen.culturaNome }} · {{ cen.pragaNome }}
+          </span>
+        }
+
+        <button type="button" class="btn btn-primary btn-sm" (click)="abrirAssistente()">
+          + Novo Cenário
+        </button>
+        <button type="button" class="btn btn-sm" (click)="showImportModal.set(true)">
+          Importar / Colar
+        </button>
+        <button type="button" class="btn btn-sm" (click)="lifeTable.restaurarBancoPadrao()">
+          Restaurar Padrão
+        </button>
+      </div>
+    </header>
+
+    @if (lifeTable.erroApi()) {
+      <div class="api-alert error-alert">
+        <span><strong>Erro API:</strong> {{ lifeTable.erroApi() }}</span>
+        <button type="button" class="btn btn-sm" (click)="lifeTable.carregarCenariosDoBackend()">
+          Recarregar
+        </button>
+      </div>
+    }
+
+    @if (lifeTable.toastMessage()) {
+      <div class="toast-banner">{{ lifeTable.toastMessage() }}</div>
+    }
+
+    <main class="content-body">
+      @switch (lifeTable.activeTab()) {
+        @case (0) {
+          <app-cenarios-analiticos
+            (novoCenarioSolicitado)="abrirAssistente()"
+          ></app-cenarios-analiticos>
+        }
+        @case (1) {
+          <app-coleta-dados></app-coleta-dados>
+        }
+        @case (2) {
+          <app-tabela-vida></app-tabela-vida>
+        }
+        @case (3) {
+          <app-tabela-media></app-tabela-media>
+        }
+      }
+    </main>
+  </div>
+</div>
+
+@if (showWizard()) {
+  <app-tela-inicial-selecao
+    [canClose]="lifeTable.cenarios().length > 0"
+    (cancelled)="showWizard.set(false)"
+    (completed)="onWizardCompleted()"
+  ></app-tela-inicial-selecao>
+}
+
+@if (showImportModal()) {
+  <app-importar-modal
+    (closed)="showImportModal.set(false)"
+  ></app-importar-modal>
+}

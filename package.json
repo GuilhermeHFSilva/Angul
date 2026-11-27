@@ -1,32 +1,19 @@
 {
-  "name": "agro-sensor-web",
-  "version": "0.0.0",
-  "scripts": {
-    "ng": "ng",
-    "start": "ng serve",
-    "build": "ng build",
-    "watch": "ng build --watch --configuration development",
-    "test": "ng test"
-  },
+  "name": "tabela-vida-ecologica-unirv",
+  "version": "1.0.0",
   "private": true,
-  "packageManager": "npm@11.16.0",
-  "dependencies": {
-    "@angular/common": "^22.2.0",
-    "@angular/compiler": "^22.2.0",
-    "@angular/core": "^22.2.0",
-    "@angular/forms": "^22.2.0",
-    "@angular/platform-browser": "^22.2.0",
-    "@angular/router": "^22.2.0",
-    "rxjs": "~7.8.0",
-    "tslib": "^2.3.0"
-  },
-  "devDependencies": {
-    "@angular/build": "^22.2.7",
-    "@angular/cli": "^22.2.7",
-    "@angular/compiler-cli": "^22.2.0",
-    "jsdom": "^30.0.0",
-    "prettier": "^3.8.1",
-    "typescript": "~6.0.2",
-    "vitest": "^5.0.0"
+  "description": "Sistema Web de Tabela de Vida Ecológica e Análise de Fator-Chave (Angular 22 + NestJS + PostgreSQL)",
+  "scripts": {
+    "install:backend": "npm --prefix sistema/backend install",
+    "install:frontend": "npm --prefix sistema/tabela-de-vida install",
+    "install:all": "npm run install:backend && npm run install:frontend",
+    "start:backend": "npm --prefix sistema/backend run start:dev",
+    "start:frontend": "npm --prefix sistema/tabela-de-vida start",
+    "build:backend": "npm --prefix sistema/backend run build",
+    "build:frontend": "npm --prefix sistema/tabela-de-vida run build",
+    "build": "npm run build:backend && npm run build:frontend",
+    "test:backend": "npm --prefix sistema/backend test",
+    "test:frontend": "npm --prefix sistema/tabela-de-vida test",
+    "test": "npm run test:backend && npm run test:frontend"
   }
 }
