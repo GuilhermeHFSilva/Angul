@@ -54,8 +54,12 @@ export class LifeTableService {
   public readonly plotLifeTables = computed(() => {
     const cen = this.cenarioAtivo();
     if (!cen) return [];
+    const firstL0 =
+      cen.talhoes.length > 0
+        ? computeLifeTableForPlot(cen.talhoes[0], cen.fases, false).L0
+        : 0;
     return cen.talhoes.map((t) =>
-      computeLifeTableForPlot(t, cen.fases, cen.usar100rxPlanilha),
+      computeLifeTableForPlot(t, cen.fases, cen.usar100rxPlanilha, firstL0),
     );
   });
 
@@ -391,12 +395,11 @@ export class LifeTableService {
   public async setUseSpreadsheet100rx(usePlanilha: boolean): Promise<void> {
     const cen = this.cenarioAtivo();
     if (!cen) return;
-    await this.atualizarMetadadosCenario(cen.id, {
-      nome: cen.nome,
-      criadoPor: cen.criadoPor,
-      observacoes: cen.observacoes,
-      usar100rxPlanilha: usePlanilha,
-    });
+    this.cenarios.update((lista) =>
+      lista.map((c) =>
+        c.id === cen.id ? { ...c, usar100rxPlanilha: usePlanilha } : c,
+      ),
+    );
   }
 
   public async movePlotToCoordinates(

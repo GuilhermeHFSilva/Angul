@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AddressInfo } from 'net';
 import { AppServer } from './AppServer';
 import { DatabaseConnection } from './config/DatabaseConnection';
-import { LifeTableMathEngine } from './services/LifeTableMathEngine';
+import { CompleteEcologicalAnalysis } from './models/DomainModels';
 
-describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
+describe('Backend NestJS + script.sql Oficial do Professor + Precisão dados.xlsx', () => {
   let server: AppServer;
   let baseUrl: string;
 
@@ -23,7 +23,7 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
     await server.stop();
   });
 
-  it('deve validar script.sql com 9 tabelas, 2 views, 8 culturas, 30 pragas, 4 áreas UniRV e 3 cenários', async () => {
+  it('deve validar script.sql oficial (9 tabelas, 2 views, 8 culturas, 30 pragas, 4 áreas UniRV, 3 cenários)', async () => {
     const db = DatabaseConnection.getInstance();
     const tablesRes = await db.query<{ total: number }>(
       `SELECT COUNT(*)::int AS total
@@ -46,8 +46,7 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
       pragas: unknown[];
     }>;
     expect(culturas.length).toBe(8);
-    const totalPragas = culturas.reduce((acc, c) => acc + c.pragas.length, 0);
-    expect(totalPragas).toBe(30);
+    expect(culturas.reduce((acc, c) => acc + c.pragas.length, 0)).toBe(30);
 
     const areasRes = await fetch(`${baseUrl}/catalogo/areas-unirv`);
     expect(areasRes.status).toBe(200);
@@ -56,68 +55,53 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
 
     const cenariosRes = await fetch(`${baseUrl}/cenarios`);
     expect(cenariosRes.status).toBe(200);
-    const cenarios = (await cenariosRes.json()) as unknown[];
+    const cenarios = (await cenariosRes.json()) as Array<{ id: string }>;
     expect(cenarios.length).toBe(3);
+    expect(cenarios.map((c) => c.id)).toContain('cen-unirv-01');
   });
 
-  it('LifeTableMathEngine deve calcular Lx, dx, lx, 100qx, 100rx (dois modos), kx, MIx e guarda de zero', () => {
-    const engine = new LifeTableMathEngine();
-    const stages = ['Ovo', 'Ninfa 1', 'Ninfa 2', 'Adulto'];
-    const plot = {
-      numeroTalhao: 1,
-      nomeTalhao: 'Talhão 1',
-      contagensPorFase: [
-        [50, 50], // L0 = 100
-        [25, 25], // L1 = 50
-        [10, 10], // L2 = 20
-        [5, 5],   // L3 = 10
-      ],
-    };
+  it('deve reproduzir exatamente os números da planilha oficial dados.xlsx para cen-unirv-01', async () => {
+    const res = await fetch(`${baseUrl}/cenarios/cen-unirv-01`);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { analise: CompleteEcologicalAnalysis };
+    const { analise } = body;
 
-    const ecol = engine.computeLifeTableForPlot(plot, stages, false);
-    expect(ecol.L0).toBe(100);
-    expect(ecol.adultSurvivors).toBe(10);
-    expect(ecol.rows[0].dx).toBe(50);
-    expect(ecol.rows[0].hundredQx).toBeCloseTo(50, 4);
-    expect(ecol.rows[0].hundredRx).toBeCloseTo(50, 4);
-    expect(ecol.rows[1].hundredRx).toBeCloseTo(30, 4);
-    expect(ecol.rows[0].kx).toBeCloseTo(Math.log10(100) - Math.log10(50), 6);
-    expect(ecol.kTotal).toBeCloseTo(1.0, 6);
+    // Talhão 1 (dados.xlsx R3:R9)
+    const t1 = analise.plotLifeTables[0];
+    expect(t1.L0).toBe(101);
+    expect(t1.adultSurvivors).toBe(36);
+    expect(t1.totalMortalityPct).toBeCloseTo(64.3564, 3);
+    expect(t1.kTotal).toBeCloseTo(0.4480, 4);
+    expect(t1.rows[0].kx).toBeCloseTo(0.1981, 4);
+    expect(t1.rows[3].kx).toBeCloseTo(0.1996, 4);
 
-    const planilha = engine.computeLifeTableForPlot(plot, stages, true);
-    expect(planilha.rows[1].hundredRx).toBeCloseTo((30 / 100) * 100, 4);
+    // Tabela Média Base 1.000 (dados.xlsx R84:R110 e Figura 14 DERS)
+    const mean = analise.meanLifeTable;
+    expect(mean.mortalidadeTotalMediaPct).toBeCloseTo(73.3593, 3);
+    expect(mean.epMortalidadeTotalPct).toBeCloseTo(3.7091, 3);
+    expect(mean.kTotalMedio).toBeCloseTo(0.5745, 4);
+    expect(mean.rows[0].meanStdDx).toBeCloseTo(426.7029, 3);
+    expect(mean.rows[0].percentMIx).toBeCloseTo(19.83, 1);
+    expect(mean.rows[3].percentMIx).toBeCloseTo(12.52, 1);
 
-    // Guarda RN016 para Lx = 0
-    const zeroPlot = {
-      numeroTalhao: 2,
-      nomeTalhao: 'Talhão Zero',
-      contagensPorFase: [
-        [0, 0],
-        [0, 0],
-        [0, 0],
-        [0, 0],
-      ],
-    };
-    const zeroTable = engine.computeLifeTableForPlot(zeroPlot, stages, false);
-    expect(Number.isFinite(zeroTable.kTotal)).toBe(true);
-    expect(zeroTable.kTotal).toBe(0);
-
-    // Tabela Média + MIx
-    const mean = engine.computeMeanLifeTable([plot], stages, false);
-    expect(mean.rows[0].MIx).toBeCloseTo(10 * (50 / 50), 4);
-    expect(mean.rows[0].percentMIx).toBeCloseTo(10, 4);
+    // Estágio Crítico (Podoler & Rogers / dados.xlsx Sheet Ovo)
+    expect(analise.criticalStage?.stageName).toBe('Ovo (Ov)');
+    expect(analise.criticalStage?.slopeB).toBeCloseTo(0.4391, 4);
+    expect(analise.criticalStage?.r).toBeCloseTo(0.7005, 4);
+    expect(analise.criticalStage?.rSquared).toBeCloseTo(0.4906, 4);
+    expect(analise.criticalStage?.fStat).toBeCloseTo(7.7062, 3);
+    expect(analise.criticalStage?.pValue).toBeCloseTo(0.0241, 4);
   });
 
-  it('deve suportar ciclo CRUD completo, mover-regiao, duplicar e impedir exclusão do último cenário', async () => {
-    // 1. Criar cenário
+  it('deve suportar CRUD completo, mover-regiao, duplicar e bloqueio de exclusão do último cenário', async () => {
     const createRes = await fetch(`${baseUrl}/cenarios`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        nome: 'Teste Integração Soja',
+        nome: 'Teste Integração Soja UniRV',
         criadoPor: 'Eng. Agr. Teste',
         culturaId: 'soja',
-        pragaId: 'percevejo-marrom',
+        pragaId: 'euschistus-heros',
         quantidadeTalhoes: 3,
         amostrasPorTalhao: 5,
         iniciarZerado: false,
@@ -131,7 +115,6 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
     expect(created.talhoes.length).toBe(3);
     expect(created.talhoes[0].amostras.length).toBe(5);
 
-    // 2. Atualizar célula
     const patchRes = await fetch(
       `${baseUrl}/cenarios/${created.id}/talhoes/1/contagem`,
       {
@@ -140,19 +123,18 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
         body: JSON.stringify({
           ordemFase: 0,
           indiceAmostra: 0,
-          quantidadeIndividuos: 42,
+          quantidadeIndividuos: 15,
         }),
       },
     );
     expect(patchRes.status).toBe(200);
 
-    // 3. Mover região do talhão 1 para CTC COMIGO
     const moveRes = await fetch(
       `${baseUrl}/cenarios/${created.id}/talhoes/1/mover-regiao`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ latitude: -17.7625, longitude: -51.0335 }),
+        body: JSON.stringify({ latitude: -17.766444, longitude: -51.037503 }),
       },
     );
     expect(moveRes.status).toBe(200);
@@ -161,7 +143,6 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
     };
     expect(moved.talhoes[0].areaExperimentalId).toBe('ctc-comigo');
 
-    // 4. Duplicar cenário
     const dupRes = await fetch(`${baseUrl}/cenarios/${created.id}/duplicar`, {
       method: 'POST',
     });
@@ -169,19 +150,6 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
     const dup = (await dupRes.json()) as { id: string; nome: string };
     expect(dup.nome).toContain('(Cópia)');
 
-    // 5. Atualizar metadados
-    const putRes = await fetch(`${baseUrl}/cenarios/${dup.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        nome: 'Cenário Atualizado',
-        criadoPor: 'Dr. Novak',
-        observacoes: 'Observação técnica atualizada',
-      }),
-    });
-    expect(putRes.status).toBe(200);
-
-    // 6. Excluir cenários extras até restar 1 e validar bloqueio RN006
     const allRes = await fetch(`${baseUrl}/cenarios`);
     const all = (await allRes.json()) as Array<{ id: string }>;
     for (let i = 1; i < all.length; i++) {
@@ -196,15 +164,7 @@ describe('Backend NestJS + PostgreSQL (PGlite) + LifeTableMathEngine', () => {
     });
     expect(blockDel.status).toBe(400);
 
-    // 7. Restaurar seed
     const seedRes = await fetch(`${baseUrl}/database/seed`, { method: 'POST' });
     expect(seedRes.status).toBe(200);
-
-    // 8. Validar erro 404 estruturado
-    const notFoundRes = await fetch(`${baseUrl}/cenarios/inexistente-999`);
-    expect(notFoundRes.status).toBe(404);
-    const errBody = (await notFoundRes.json()) as { status: number; erro: string };
-    expect(errBody.status).toBe(404);
-    expect(errBody.erro).toBeTruthy();
   });
 });

@@ -25,7 +25,7 @@ import { LifeTableService } from '../life-table.service';
                   [checked]="lifeTable.useSpreadsheet100rx()"
                   (change)="lifeTable.setUseSpreadsheet100rx($any($event.target).checked)"
                 />
-                <span>Usar referência 100r<sub>x</sub> encadeada da planilha</span>
+                <span>Usar referência 100r<sub>x</sub> estática da planilha (l<sub>x</sub> Ovo Talhão 1)</span>
               </label>
               <button
                 type="button"
@@ -147,7 +147,7 @@ import { LifeTableService } from '../life-table.service';
               <div>lₓ = (Lₓ / L₀) × 100</div>
               <div>100qₓ = (dₓ / Lₓ) × 100</div>
               <div>
-                100rₓ = {{ lifeTable.useSpreadsheet100rx() ? '(dₓ / Lₓ₋₁) × 100 (Planilha)' : '(dₓ / L₀) × 100 (Padrão Ecológico)' }}
+                100rₓ = {{ lifeTable.useSpreadsheet100rx() ? '(dₓ / L₀_Talhão1) × 100 (Planilha estática)' : '(dₓ / L₀) × 100 (Padrão Ecológico)' }}
               </div>
               <div>Sₓ = Lₓ₊₁ / Lₓ</div>
               <div>kₓ = log₁₀(Lₓ) − log₁₀(Lₓ₊₁)</div>

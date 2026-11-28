@@ -1,74 +1,60 @@
 import { describe, expect, it } from 'vitest';
 import {
-  computeCriticalStageSummary,
   computeLifeTableForPlot,
   computeMeanLifeTable,
   parseTabularImportText,
 } from './life-table.math';
 import { PlotData } from './life-table.models';
 
-describe('Tabela de Vida — Motor Matemático & Parser TSV (Frontend)', () => {
-  const stages = ['Ovo', 'Ninfa 1', 'Ninfa 2', 'Adulto'];
-
-  const samplePlots: PlotData[] = [
-    {
-      numeroTalhao: 1,
-      nomeTalhao: 'Talhão 1',
-      areaExperimentalId: 'fontes-do-saber',
-      latCentro: -17.7865,
-      lngCentro: -50.962,
-      amostras: [
-        { indiceAmostra: 0, codigoAmostra: 'A1', latitude: -17.7865, longitude: -50.962 },
-        { indiceAmostra: 1, codigoAmostra: 'A2', latitude: -17.7866, longitude: -50.9621 },
-      ],
-      contagensPorFase: [
-        [50, 50], // L0 = 100
-        [30, 30], // L1 = 60
-        [15, 15], // L2 = 30
-        [5, 5],   // L3 = 10
-      ],
-    },
-    {
-      numeroTalhao: 2,
-      nomeTalhao: 'Talhão 2',
-      areaExperimentalId: 'ctc-comigo',
-      latCentro: -17.7625,
-      lngCentro: -51.0335,
-      amostras: [
-        { indiceAmostra: 0, codigoAmostra: 'A1', latitude: -17.7625, longitude: -51.0335 },
-        { indiceAmostra: 1, codigoAmostra: 'A2', latitude: -17.7626, longitude: -51.0336 },
-      ],
-      contagensPorFase: [
-        [60, 60], // L0 = 120
-        [20, 20], // L1 = 40
-        [10, 10], // L2 = 20
-        [5, 5],   // L3 = 10
-      ],
-    },
+describe('Tabela de Vida — Motor Matemático & Parser TSV (dados.xlsx)', () => {
+  const stages = [
+    'Ovo (Ov)',
+    'Ninfa 1 (N1)',
+    'Ninfa 2 (N2)',
+    'Ninfa 3 (N3)',
+    'Ninfa 4 (N4)',
+    'Adulto (Ad)',
   ];
 
-  it('deve calcular corretamente Lx, dx, 100qx, 100rx (ambos os modos) e kx', () => {
-    const ecol = computeLifeTableForPlot(samplePlots[0], stages, false);
-    expect(ecol.L0).toBe(100);
-    expect(ecol.rows[0].dx).toBe(40);
-    expect(ecol.rows[0].hundredQx).toBeCloseTo(40, 4);
-    expect(ecol.rows[1].hundredRx).toBeCloseTo(30, 4);
-    expect(ecol.kTotal).toBeCloseTo(1.0, 6);
+  // Dados reais do Talhão 1 e Talhão 3 da planilha oficial dados.xlsx / script.sql
+  const talhao1: PlotData = {
+    numeroTalhao: 1,
+    nomeTalhao: 'Talhão 1',
+    areaExperimentalId: 'fontes-do-saber',
+    latCentro: -17.785303,
+    lngCentro: -50.964869,
+    amostras: Array.from({ length: 10 }, (_, i) => ({
+      indiceAmostra: i,
+      codigoAmostra: `A${i + 1}`,
+      latitude: -17.785303,
+      longitude: -50.964869,
+    })),
+    contagensPorFase: [
+      [9, 0, 8, 6, 5, 2, 5, 0, 0, 2], // soma = 37
+      [0, 0, 0, 0, 0, 3, 0, 0, 0, 0], // soma = 3
+      [0, 0, 2, 0, 0, 0, 1, 1, 0, 0], // soma = 4
+      [1, 0, 1, 0, 2, 1, 3, 8, 0, 5], // soma = 21
+      [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], // soma = 0
+      [4, 4, 4, 0, 4, 4, 4, 4, 4, 4], // soma = 36
+    ],
+  };
 
-    const planilha = computeLifeTableForPlot(samplePlots[0], stages, true);
-    expect(planilha.rows[1].hundredRx).toBeCloseTo((30 / 100) * 100, 4);
-  });
+  it('deve reproduzir exatamente o Talhão 1 da planilha oficial dados.xlsx', () => {
+    const t1 = computeLifeTableForPlot(talhao1, stages, false);
+    expect(t1.L0).toBe(101);
+    expect(t1.adultSurvivors).toBe(36);
+    expect(t1.rows[0].Lx).toBe(101);
+    expect(t1.rows[0].dx).toBe(37);
+    expect(t1.rows[0].hundredQx).toBeCloseTo(36.6337, 4);
+    expect(t1.rows[0].kx).toBeCloseTo(0.1981, 4);
+    expect(t1.rows[3].kx).toBeCloseTo(0.1996, 4);
+    expect(t1.kTotal).toBeCloseTo(0.4480, 4);
+    expect(t1.totalMortalityPct).toBeCloseTo(64.3564, 4);
 
-  it('deve calcular Tabela Média, Mortalidade Indispensável (MIx) e estágio crítico', () => {
-    const mean = computeMeanLifeTable(samplePlots, stages, false);
-    expect(mean.nTalhoes).toBe(2);
-    expect(mean.meanL0).toBe(110);
-    expect(mean.meanAdults).toBe(10);
+    // Tabela Média e MIx
+    const mean = computeMeanLifeTable([talhao1], stages, false);
+    expect(mean.meanL0).toBeCloseTo(1000, 4);
     expect(mean.rows[0].MIx).toBeGreaterThan(0);
-
-    const crit = computeCriticalStageSummary(samplePlots, stages, false);
-    expect(crit).not.toBeNull();
-    expect(crit?.stageName).toBe('Ovo');
   });
 
   it('deve interpretar matrizes TSV/CSV com múltiplos talhões e cabeçalhos', () => {

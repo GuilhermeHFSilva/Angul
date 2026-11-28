@@ -1,10 +1,15 @@
--- ============================================================================
--- SISTEMA WEB DE TABELA DE VIDA ECOLÓGICA E ANÁLISE DE FATOR-CHAVE (UniRV)
--- Script DDL + DML Completo (9 Tabelas, 2 Views Analíticas e Carga Inicial)
--- ============================================================================
+-- =========================================================================================
+-- SISTEMA DE TABELA DE VIDA ECOLÓGICA & ANÁLISE DE FATOR-CHAVE (UniRV — Rio Verde, GO)
+-- Metodologia: Varley & Gradwell (1960), Podoler & Rogers (1975), Pereira et al. (2018)
+-- Banco de Dados: PostgreSQL 14+
+-- Arquivo: script.sql (DDL de Criação de Tabelas, Índices, Views e DML de Carga Inicial)
+-- =========================================================================================
 
-DROP VIEW IF EXISTS vw_soma_fases_por_talhao;
-DROP VIEW IF EXISTS vw_resumo_cenarios;
+BEGIN;
+
+-- Limpeza segura das tabelas existentes (ordem reversa de dependência)
+DROP VIEW IF EXISTS vw_soma_fases_por_talhao CASCADE;
+DROP VIEW IF EXISTS vw_resumo_cenarios CASCADE;
 
 DROP TABLE IF EXISTS contagens_fase CASCADE;
 DROP TABLE IF EXISTS amostras_coleta CASCADE;
@@ -16,514 +21,524 @@ DROP TABLE IF EXISTS culturas CASCADE;
 DROP TABLE IF EXISTS areas_experimentais CASCADE;
 DROP TABLE IF EXISTS usuarios CASCADE;
 
--- ============================================================================
--- 1. TABELAS NORMALIZADAS (9 TABELAS)
--- ============================================================================
-
+-- =========================================================================================
+-- 1. TABELA DE USUÁRIOS / AGRÔNOMOS RESPONSÁVEIS
+-- =========================================================================================
 CREATE TABLE usuarios (
     id SERIAL PRIMARY KEY,
-    nome VARCHAR(140) NOT NULL,
-    email VARCHAR(160) NOT NULL UNIQUE,
-    cargo VARCHAR(120) NOT NULL,
-    instituicao VARCHAR(140) NOT NULL DEFAULT 'Universidade de Rio Verde (UniRV)',
-    criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    nome VARCHAR(150) NOT NULL,
+    email VARCHAR(150) UNIQUE NOT NULL,
+    crea_registro VARCHAR(50),
+    instituicao VARCHAR(150) NOT NULL DEFAULT 'Universidade de Rio Verde (UniRV)',
+    cargo VARCHAR(100) NOT NULL DEFAULT 'Engenheiro Agrônomo / Pesquisador',
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- =========================================================================================
+-- 2. TABELA DE ÁREAS EXPERIMENTAIS (UniRV — RIO VERDE / GO)
+-- =========================================================================================
 CREATE TABLE areas_experimentais (
-    id VARCHAR(64) PRIMARY KEY,
-    nome VARCHAR(180) NOT NULL,
-    subtitulo VARCHAR(180) NOT NULL,
-    localizacao VARCHAR(180) NOT NULL,
-    hectares NUMERIC(10, 2) NOT NULL CHECK (hectares > 0),
-    lat_centro DOUBLE PRECISION NOT NULL,
-    lng_centro DOUBLE PRECISION NOT NULL,
-    poligono_coords JSONB NOT NULL,
-    cor_poligono VARCHAR(24) NOT NULL DEFAULT '#b8860b',
-    descricao TEXT NOT NULL
-);
-
-CREATE TABLE culturas (
-    id VARCHAR(64) PRIMARY KEY,
-    nome VARCHAR(120) NOT NULL,
-    nome_cientifico VARCHAR(160) NOT NULL,
-    familia VARCHAR(120) NOT NULL,
-    descricao TEXT NOT NULL,
-    icone VARCHAR(255) NOT NULL,
-    cor_tema VARCHAR(24) NOT NULL DEFAULT '#2d5a3d',
-    ordem_exibicao INT NOT NULL DEFAULT 1
-);
-
-CREATE TABLE pragas (
-    id VARCHAR(64) PRIMARY KEY,
-    cultura_id VARCHAR(64) NOT NULL REFERENCES culturas(id) ON DELETE CASCADE,
-    nome VARCHAR(140) NOT NULL,
-    nome_cientifico VARCHAR(160) NOT NULL,
-    ordem_taxonomica VARCHAR(80) NOT NULL,
-    familia_taxonomica VARCHAR(100) NOT NULL,
-    severidade VARCHAR(24) NOT NULL CHECK (severidade IN ('Principal', 'Chave', 'Secundária')),
-    descricao_dano TEXT NOT NULL,
-    icone VARCHAR(255) NOT NULL,
-    fases_sugeridas JSONB NOT NULL
-);
-
-CREATE TABLE cenarios_analiticos (
-    id VARCHAR(64) PRIMARY KEY,
+    id VARCHAR(50) PRIMARY KEY,
     nome VARCHAR(200) NOT NULL,
-    criado_por VARCHAR(140) NOT NULL,
-    usuario_id INT REFERENCES usuarios(id) ON DELETE SET NULL,
-    cultura_id VARCHAR(64) NOT NULL REFERENCES culturas(id) ON DELETE RESTRICT,
-    praga_id VARCHAR(64) NOT NULL REFERENCES pragas(id) ON DELETE RESTRICT,
-    observacoes TEXT NOT NULL DEFAULT '',
-    usar_100rx_planilha BOOLEAN NOT NULL DEFAULT FALSE,
-    criado_em TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    nome_curto VARCHAR(100) NOT NULL,
+    descricao TEXT NOT NULL,
+    dms_lat VARCHAR(40) NOT NULL,
+    dms_lng VARCHAR(40) NOT NULL,
+    latitude NUMERIC(10, 6) NOT NULL,
+    longitude NUMERIC(10, 6) NOT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- =========================================================================================
+-- 3. TABELA DE CULTURAS AGRÍCOLAS
+-- =========================================================================================
+CREATE TABLE culturas (
+    id VARCHAR(50) PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    nome_cientifico VARCHAR(120) NOT NULL,
+    familia VARCHAR(80) NOT NULL,
+    descricao TEXT NOT NULL,
+    imagem VARCHAR(255) NOT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+-- =========================================================================================
+-- 4. TABELA DE PRAGAS ENTOMOLÓGICAS POR CULTURA
+-- =========================================================================================
+CREATE TABLE pragas (
+    id VARCHAR(80) PRIMARY KEY,
+    cultura_id VARCHAR(50) NOT NULL REFERENCES culturas(id) ON DELETE CASCADE,
+    nome_comum VARCHAR(120) NOT NULL,
+    nome_cientifico VARCHAR(140) NOT NULL,
+    ordem VARCHAR(100),
+    fase_critica_tipica VARCHAR(60),
+    descricao TEXT NOT NULL,
+    imagem VARCHAR(255) NOT NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_pragas_cultura_id ON pragas(cultura_id);
+
+-- =========================================================================================
+-- 5. TABELA DE CENÁRIOS ANALÍTICOS (MARCHAS ANALÍTICAS DOS AGRÔNOMOS)
+-- =========================================================================================
+CREATE TABLE cenarios_analiticos (
+    id VARCHAR(60) PRIMARY KEY,
+    nome VARCHAR(220) NOT NULL,
+    usuario_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    usuario_nome VARCHAR(150) NOT NULL,
+    cultura_id VARCHAR(50) NOT NULL REFERENCES culturas(id) ON DELETE RESTRICT,
+    praga_id VARCHAR(80) NOT NULL REFERENCES pragas(id) ON DELETE RESTRICT,
+    area_experimental_id VARCHAR(50) REFERENCES areas_experimentais(id) ON DELETE SET NULL,
+    num_talhoes INTEGER NOT NULL DEFAULT 10 CHECK (num_talhoes >= 2 AND num_talhoes <= 100),
+    num_amostras_por_talhao INTEGER NOT NULL DEFAULT 10 CHECK (num_amostras_por_talhao >= 1 AND num_amostras_por_talhao <= 100),
+    observacoes TEXT,
+    ativo BOOLEAN NOT NULL DEFAULT FALSE,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    atualizado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE INDEX idx_cenarios_cultura_praga ON cenarios_analiticos(cultura_id, praga_id);
+
+-- =========================================================================================
+-- 6. TABELA DE FASES DE DESENVOLVIMENTO DO CENÁRIO (Ov, N1..Nn, Ad)
+-- =========================================================================================
 CREATE TABLE cenario_fases (
     id SERIAL PRIMARY KEY,
-    cenario_id VARCHAR(64) NOT NULL REFERENCES cenarios_analiticos(id) ON DELETE CASCADE,
-    ordem_fase INT NOT NULL CHECK (ordem_fase >= 0),
-    nome_fase VARCHAR(100) NOT NULL,
-    UNIQUE (cenario_id, ordem_fase)
+    cenario_id VARCHAR(60) NOT NULL REFERENCES cenarios_analiticos(id) ON DELETE CASCADE,
+    codigo_fase VARCHAR(20) NOT NULL,
+    label VARCHAR(60) NOT NULL,
+    ordem INTEGER NOT NULL,
+    is_initial BOOLEAN NOT NULL DEFAULT FALSE,
+    is_terminal BOOLEAN NOT NULL DEFAULT FALSE,
+    is_nymph BOOLEAN NOT NULL DEFAULT FALSE,
+    UNIQUE (cenario_id, codigo_fase)
 );
 
+CREATE INDEX idx_cenario_fases_cenario ON cenario_fases(cenario_id, ordem);
+
+-- =========================================================================================
+-- 7. TABELA DE TALHÕES MONITORADOS POR CENÁRIO
+-- =========================================================================================
 CREATE TABLE talhoes (
     id SERIAL PRIMARY KEY,
-    cenario_id VARCHAR(64) NOT NULL REFERENCES cenarios_analiticos(id) ON DELETE CASCADE,
-    area_experimental_id VARCHAR(64) REFERENCES areas_experimentais(id) ON DELETE SET NULL,
-    numero_talhao INT NOT NULL CHECK (numero_talhao >= 1),
-    nome_talhao VARCHAR(120) NOT NULL,
-    lat_centro DOUBLE PRECISION NOT NULL,
-    lng_centro DOUBLE PRECISION NOT NULL,
+    cenario_id VARCHAR(60) NOT NULL REFERENCES cenarios_analiticos(id) ON DELETE CASCADE,
+    numero_talhao INTEGER NOT NULL,
+    nome VARCHAR(100) NOT NULL,
+    area_experimental_id VARCHAR(50) REFERENCES areas_experimentais(id) ON DELETE SET NULL,
+    criado_em TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (cenario_id, numero_talhao)
 );
 
+CREATE INDEX idx_talhoes_cenario ON talhoes(cenario_id, numero_talhao);
+
+-- =========================================================================================
+-- 8. TABELA DE AMOSTRAS GEORREFERENCIADAS POR TALHÃO
+-- =========================================================================================
 CREATE TABLE amostras_coleta (
     id SERIAL PRIMARY KEY,
-    talhao_id INT NOT NULL REFERENCES talhoes(id) ON DELETE CASCADE,
-    indice_amostra INT NOT NULL CHECK (indice_amostra >= 0),
-    codigo_amostra VARCHAR(40) NOT NULL,
-    latitude DOUBLE PRECISION NOT NULL,
-    longitude DOUBLE PRECISION NOT NULL,
+    talhao_id INTEGER NOT NULL REFERENCES talhoes(id) ON DELETE CASCADE,
+    indice_amostra INTEGER NOT NULL CHECK (indice_amostra >= 0),
+    latitude NUMERIC(10, 6) NOT NULL,
+    longitude NUMERIC(10, 6) NOT NULL,
+    data_hora_coleta VARCHAR(40) NOT NULL DEFAULT '2026-11-10 08:30',
+    observacao VARCHAR(255),
     UNIQUE (talhao_id, indice_amostra)
 );
 
+CREATE INDEX idx_amostras_talhao ON amostras_coleta(talhao_id, indice_amostra);
+
+-- =========================================================================================
+-- 9. TABELA DE CONTAGENS OBSERVADAS POR FASE E AMOSTRA
+-- =========================================================================================
 CREATE TABLE contagens_fase (
     id SERIAL PRIMARY KEY,
-    talhao_id INT NOT NULL REFERENCES talhoes(id) ON DELETE CASCADE,
-    ordem_fase INT NOT NULL CHECK (ordem_fase >= 0),
-    indice_amostra INT NOT NULL CHECK (indice_amostra >= 0),
-    quantidade_individuos INT NOT NULL DEFAULT 0 CHECK (quantidade_individuos >= 0),
-    UNIQUE (talhao_id, ordem_fase, indice_amostra)
+    talhao_id INTEGER NOT NULL REFERENCES talhoes(id) ON DELETE CASCADE,
+    indice_amostra INTEGER NOT NULL CHECK (indice_amostra >= 0),
+    codigo_fase VARCHAR(20) NOT NULL,
+    quantidade NUMERIC(12, 2) NOT NULL DEFAULT 0 CHECK (quantidade >= 0),
+    UNIQUE (talhao_id, indice_amostra, codigo_fase)
 );
 
--- ============================================================================
--- 2. ÍNDICES DE PERFORMANCE
--- ============================================================================
+CREATE INDEX idx_contagens_talhao_fase ON contagens_fase(talhao_id, codigo_fase, indice_amostra);
 
-CREATE INDEX idx_pragas_cultura ON pragas(cultura_id);
-CREATE INDEX idx_cenarios_cultura_praga ON cenarios_analiticos(cultura_id, praga_id);
-CREATE INDEX idx_cenario_fases_cenario ON cenario_fases(cenario_id, ordem_fase);
-CREATE INDEX idx_talhoes_cenario ON talhoes(cenario_id, numero_talhao);
-CREATE INDEX idx_talhoes_area ON talhoes(area_experimental_id);
-CREATE INDEX idx_amostras_talhao ON amostras_coleta(talhao_id, indice_amostra);
-CREATE INDEX idx_contagens_talhao ON contagens_fase(talhao_id, ordem_fase, indice_amostra);
+-- =========================================================================================
+-- CARGA DE DADOS INICIAIS (DML - INSERT INTO)
+-- =========================================================================================
 
--- ============================================================================
--- 3. VIEWS ANALÍTICAS (2 VIEWS)
--- ============================================================================
+-- 1. Inserindo Usuários / Pesquisadores
+INSERT INTO usuarios (id, nome, email, crea_registro, instituicao, cargo, criado_em) VALUES
+(1, 'Eng. Agr. Dr. Sérgio', 'sergio.agronomia@unirv.edu.br', 'CREA-GO 102938/D', 'Universidade de Rio Verde (UniRV)', 'Pesquisador Coordenador MIP', '2026-11-01 08:00:00'),
+(2, 'Equipe MIP — Agronomia UniRV', 'mip.agronomia@unirv.edu.br', 'CREA-GO 204819/D', 'Universidade de Rio Verde (UniRV)', 'Equipe Técnica de Monitoramento', '2026-11-02 09:00:00'),
+(3, 'Lab. Entomologia Agrícola — PPGPV UniRV', 'entomologia.ppgpv@unirv.edu.br', 'CREA-GO 309182/D', 'Programa de Pós-Graduação em Produção Vegetal — UniRV', 'Laboratório de Pesquisa Entomológica', '2026-11-03 10:00:00');
 
+SELECT setval('usuarios_id_seq', 3, true);
+
+-- 2. Inserindo Áreas Experimentais da UniRV em Rio Verde - GO
+INSERT INTO areas_experimentais (id, nome, nome_curto, descricao, dms_lat, dms_lng, latitude, longitude) VALUES
+('fontes-do-saber', 'Campus Sede / Fazenda Fontes do Saber (Estação INMET/UniRV)', 'Faz. Fontes do Saber (Campus I)', 'Referência central das áreas de pesquisa e agronomia dentro da fazenda experimental principal do Campus I da UniRV em Rio Verde - GO.', '17° 47'' 07" S', '50° 57'' 53" O', -17.785303, -50.964869),
+('ctc-comigo', 'Área Experimental de Culturas Alternativas / Parcerias (CTC Comigo)', 'Área Culturas Alternativas (CTC)', 'Área experimental voltada para ensaios de culturas alternativas e parcerias tecnológicas nos arredores de Rio Verde - GO.', '17° 45'' 59,20" S', '51° 02'' 15,01" O', -17.766444, -51.037503),
+('area-1-pos', 'Área de Ensaios a Campo 1 (Pós-Graduação UniRV)', 'Ensaios a Campo — Área 1', 'Área experimental registrada em dissertações e teses do Programa de Pós-Graduação em Produção Vegetal da UniRV.', '17° 46'' 01,10" S', '51° 02'' 18,40" O', -17.766972, -51.038444),
+('area-2-pos', 'Área de Ensaios a Campo 2 (Pós-Graduação UniRV)', 'Ensaios a Campo — Área 2', 'Segunda estação de ensaios fitotécnicos e entomológicos a campo registrada pelo Programa de Pós-Graduação da UniRV.', '17° 47'' 02,41" S', '51° 00'' 27,28" O', -17.784003, -51.007578);
+
+-- 3. Inserindo Culturas Agrícolas
+INSERT INTO culturas (id, nome, nome_cientifico, familia, descricao, imagem) VALUES
+('soja', 'Soja', 'Glycine max', 'Fabaceae', 'Principal oleaginosa do agronegócio, suscetível a desfolhadores e percevejos sugadores de vagens.', 'assets/culturas/soja.jpg'),
+('milho', 'Milho', 'Zea mays', 'Poaceae', 'Gramínea de ciclo estival e safrinha, com alta demanda nutricional e vulnerabilidade no cartucho.', 'assets/culturas/milho.jpg'),
+('cana-de-acucar', 'Cana-de-açúcar', 'Saccharum officinarum', 'Poaceae', 'Cultura semiperene bioenergética de biomassa, açúcar e etanol com ciclo plurianual.', 'assets/culturas/cana-de-acucar.jpg'),
+('sorgo', 'Sorgo', 'Sorghum bicolor', 'Poaceae', 'Cultura rústica tolerante ao estresse hídrico, essencial para alimentação animal e bioenergia.', 'assets/culturas/sorgo.jpg'),
+('algodao', 'Algodão', 'Gossypium hirsutum', 'Malvaceae', 'Fibra vegetal têxtil de alto valor agregado com complexo fenológico e botões florais sensíveis.', 'assets/culturas/algodao.jpg'),
+('feijao', 'Feijão', 'Phaseolus vulgaris', 'Fabaceae', 'Leguminosa alimentícia básica de ciclo curto, altamente suscetível a insetos vetores.', 'assets/culturas/feijao.jpg'),
+('arroz', 'Arroz', 'Oryza sativa', 'Poaceae', 'Cereal de base mundial cultivado em terras altas e várzeas inundadas.', 'assets/culturas/arroz.jpg'),
+('trigo', 'Trigo', 'Triticum aestivum', 'Poaceae', 'Cereal de inverno base para panificação, sensível a pulgões transmissores de vírus.', 'assets/culturas/trigo.jpg');
+
+-- 4. Inserindo Pragas Entomológicas Catalogadas
+INSERT INTO pragas (id, cultura_id, nome_comum, nome_cientifico, ordem, fase_critica_tipica, descricao, imagem) VALUES
+-- Soja
+('anticarsia-gemmatalis', 'soja', 'Lagarta-da-soja', 'Anticarsia gemmatalis', 'Lepidoptera: Erebidae', 'N3 / N4', 'Principal desfolhador histórico da soja, com listras brancas dorsais longitudinais.', 'assets/pragas/anticarsia-gemmatalis.jpg'),
+('chrysodeixis-includens', 'soja', 'Lagarta-falsa-medideira', 'Chrysodeixis includens', 'Lepidoptera: Noctuidae', 'N3 / N4', 'Locomoção característica tipo mede-palmo, desfolha rendilhada poupando nervuras.', 'assets/pragas/chrysodeixis-includens.jpg'),
+('euschistus-heros', 'soja', 'Percevejo-marrom', 'Euschistus heros', 'Hemiptera: Pentatomidae', 'Ovo / N3', 'Percevejo de maior expressão econômica, suga vagens e grãos em desenvolvimento.', 'assets/pragas/euschistus-heros.jpg'),
+('spodoptera-cosmioides', 'soja', 'Lagarta-das-vagens', 'Spodoptera cosmioides', 'Lepidoptera: Noctuidae', 'N3 / N4', 'Corpo escuro com pontos alaranjados, ataca diretamente flores e vagens formadas.', 'assets/pragas/spodoptera-cosmioides.jpg'),
+-- Milho
+('spodoptera-frugiperda', 'milho', 'Lagarta-do-cartucho', 'Spodoptera frugiperda', 'Lepidoptera: Noctuidae', 'N3', 'Praga-chave do milho, identificada pelo "Y" invertido na cápsula cefálica.', 'assets/pragas/spodoptera-frugiperda.jpg'),
+('dalbulus-maidis', 'milho', 'Cigarrinha-do-milho', 'Dalbulus maidis', 'Hemiptera: Cicadellidae', 'Ninfa / Adulto', 'Vetor do complexo de enfezamentos pálido, vermelho e vírus do raiado fino.', 'assets/pragas/dalbulus-maidis.jpg'),
+('helicoverpa-zea', 'milho', 'Lagarta-da-espiga', 'Helicoverpa zea', 'Lepidoptera: Noctuidae', 'N2 / N3', 'Penetra no estilo-estigma da espiga e destrói grãos na ponta, facilitando podridões.', 'assets/pragas/helicoverpa-zea.jpg'),
+('dichelops-melacanthus', 'milho', 'Percevejo-barriga-verde', 'Dichelops melacanthus', 'Hemiptera: Pentatomidae', 'Ninfa / Adulto', 'Ataca plântulas em emergência, provocando enfezamento e perfilhamento excessivo.', 'assets/pragas/dichelops-melacanthus.jpg'),
+-- Cana-de-açúcar
+('diatraea-saccharalis', 'cana-de-acucar', 'Broca-da-cana', 'Diatraea saccharalis', 'Lepidoptera: Crambidae', 'Ovo / N1', 'Abre galerias nos colmos internos, causando quebra e podridão vermelha por fungos.', 'assets/pragas/diatraea-saccharalis.jpg'),
+('mahanarva-fimbriolata', 'cana-de-acucar', 'Cigarrinha-das-raízes', 'Mahanarva fimbriolata', 'Hemiptera: Cercopidae', 'Ninfa em espuma', 'Ninfas produzem massa de espuma na base do colmo e adultos injetam toxinas nas folhas.', 'assets/pragas/mahanarva-fimbriolata.jpg'),
+('sphenophorus-levis', 'cana-de-acucar', 'Bicudo-da-cana', 'Sphenophorus levis', 'Coleoptera: Curculionidae', 'Larva', 'Gorgulho subterrâneo cujas larvas abrem galerias no rizoma, dizimando a soqueira.', 'assets/pragas/sphenophorus-levis.jpg'),
+-- Sorgo
+('spodoptera-frugiperda-sorgo', 'sorgo', 'Lagarta-do-cartucho', 'Spodoptera frugiperda', 'Lepidoptera: Noctuidae', 'N3', 'Alimenta-se do cartucho provocando perfurações e destruição foliar na fase vegetativa.', 'assets/pragas/spodoptera-frugiperda.jpg'),
+('melanaphis-sorghi', 'sorgo', 'Pulgão-do-sorgo', 'Melanaphis sorghi', 'Hemiptera: Aphididae', 'Ninfa / Adulto', 'Forma colônias massivas sob as folhas, expelindo melaço e fumagina com desidratação.', 'assets/pragas/melanaphis-sorghi.jpg'),
+('stenodiplosis-sorghicola', 'sorgo', 'Mosca-do-sorgo', 'Stenodiplosis sorghicola', 'Diptera: Cecidomyiidae', 'Larva / Flor', 'Deposita ovos nas espiguetas em floração; a larva suga o ovário impedindo o grão.', 'assets/pragas/stenodiplosis-sorghicola.jpg'),
+-- Algodão
+('anthonomus-grandis', 'algodao', 'Bicudo-do-algodoeiro', 'Anthonomus grandis', 'Coleoptera: Curculionidae', 'Ovo / Larva', 'Praga quarentenária e chave; ovoposita nos botões florais provocando sua queda.', 'assets/pragas/anthonomus-grandis.jpg'),
+('helicoverpa-armigera', 'algodao', 'Lagarta-das-maçãs', 'Helicoverpa armigera', 'Lepidoptera: Noctuidae', 'N2 / N3', 'Altamente polífaga e voraz, perfura botões florais e maçãs verdes de algodão.', 'assets/pragas/helicoverpa-armigera.jpg'),
+('alabama-argillacea', 'algodao', 'Curuquerê-do-algodoeiro', 'Alabama argillacea', 'Lepidoptera: Erebidae', 'N3 / N4', 'Desfolhador rápido com capacidade de destruir o dossel foliar do algodoeiro.', 'assets/pragas/alabama-argillacea.jpg'),
+('bemisia-tabaci-algodao', 'algodao', 'Mosca-branca', 'Bemisia tabaci', 'Hemiptera: Aleyrodidae', 'Ninfa', 'Suga seiva, expele melaço caramelizando a fibra do algodão e transmitindo vírus.', 'assets/pragas/bemisia-tabaci.jpg'),
+-- Feijão
+('bemisia-tabaci', 'feijao', 'Mosca-branca', 'Bemisia tabaci', 'Hemiptera: Aleyrodidae', 'Ninfa / Adulto', 'Vetor primário do mosaico dourado do feijoeiro (BGMV), capaz de abortar 100% da safra.', 'assets/pragas/bemisia-tabaci.jpg'),
+('diabrotica-speciosa', 'feijao', 'Vaquinha', 'Diabrotica speciosa', 'Coleoptera: Chrysomelidae', 'Adulto / Larva', 'Adultos furam folhas tenras e brotos; larvas (larva-alfinete) atacam raízes.', 'assets/pragas/diabrotica-speciosa.jpg'),
+('empoasca-kraemeri', 'feijao', 'Cigarrinha-verde', 'Empoasca kraemeri', 'Hemiptera: Cicadellidae', 'Ninfa / Adulto', 'Injeta toxinas que provocam engruvinhamento foliar, amarelecimento e queima das bordas.', 'assets/pragas/empoasca-kraemeri.jpg'),
+('frankliniella-schultzei', 'feijao', 'Tripes', 'Frankliniella schultzei', 'Thysanoptera: Thripidae', 'Ninfa / Flor', 'Raspa folhas e pétalas florais, provocando prateamento e queda precoce de flores.', 'assets/pragas/frankliniella-schultzei.jpg'),
+-- Arroz
+('oryzophagus-oryzae', 'arroz', 'Bicheira-da-raiz', 'Oryzophagus oryzae', 'Coleoptera: Curculionidae', 'Larva aquática', 'Larvas aquáticas podam o sistema radicular em áreas irrigadas por inundação.', 'assets/pragas/oryzophagus-oryzae.jpg'),
+('tibraca-limbativentris', 'arroz', 'Percevejo-do-colmo', 'Tibraca limbativentris', 'Hemiptera: Pentatomidae', 'Ninfa / Adulto', 'Punctura a base do colmo gerando coração morto em plântulas e panícula branca.', 'assets/pragas/tibraca-limbativentris.jpg'),
+('spodoptera-frugiperda-arroz', 'arroz', 'Lagarta-da-folha', 'Spodoptera frugiperda', 'Lepidoptera: Noctuidae', 'N2 / N3', 'Desfolha vigorosa antes da entrada definitiva da lâmina de água.', 'assets/pragas/spodoptera-frugiperda.jpg'),
+('rhopalosiphum-rufiabdominale', 'arroz', 'Pulgão-do-arroz', 'Rhopalosiphum rufiabdominale', 'Hemiptera: Aphididae', 'Ninfa / Colo', 'Fixa-se no colo da planta e raízes superficiais, debilitando o perfilhamento.', 'assets/pragas/rhopalosiphum-rufiabdominale.jpg'),
+-- Trigo
+('rhopalosiphum-padi', 'trigo', 'Pulgão-verde-dos-cereais', 'Rhopalosiphum padi', 'Hemiptera: Aphididae', 'Ninfa / Folha', 'Principal vetor do vírus do nanismo amarelo da cevada (BYDV) no início do perfilhamento.', 'assets/pragas/rhopalosiphum-padi.jpg'),
+('sitobion-avenae', 'trigo', 'Pulgão-da-espiga', 'Sitobion avenae', 'Hemiptera: Aphididae', 'Ninfa / Espiga', 'Coloniza diretamente a espiga entre as aristas durante o enchimento de grãos.', 'assets/pragas/sitobion-avenae.jpg'),
+('schizaphis-graminum', 'trigo', 'Pulgão-do-colmo', 'Schizaphis graminum', 'Hemiptera: Aphididae', 'Ninfa / Colmo', 'Injeta saliva fitotóxica que causa manchas cloróticas e necrose acelerada dos tecidos.', 'assets/pragas/schizaphis-graminum.jpg'),
+('pseudaletia-sequax', 'trigo', 'Lagarta-do-trigo', 'Pseudaletia sequax', 'Lepidoptera: Noctuidae', 'N3 / N4', 'Hábito noturno; corta folhas e pedúnculos das espigas, derrubando-as no solo.', 'assets/pragas/pseudaletia-sequax.jpg');
+
+-- =========================================================================================
+-- 5. INSERINDO OS 3 CENÁRIOS ANALÍTICOS PRINCIPAIS
+-- =========================================================================================
+INSERT INTO cenarios_analiticos (
+    id, nome, usuario_id, usuario_nome, cultura_id, praga_id, area_experimental_id,
+    num_talhoes, num_amostras_por_talhao, observacoes, ativo, criado_em, atualizado_em
+) VALUES
+(
+    'cen-unirv-01',
+    'Monitoramento Safra 2026/27 — Fazenda Fontes do Saber (UniRV)',
+    1,
+    'Eng. Agr. Dr. Sérgio',
+    'soja',
+    'euschistus-heros',
+    'fontes-do-saber',
+    10,
+    10,
+    'Marcha analítica principal da planilha experimental (10 talhões × 10 amostras) conduzida nas quadras da Fazenda Fontes do Saber — Campus I UniRV (Rio Verde - GO).',
+    TRUE,
+    '2026-11-10 08:30:00',
+    '2026-11-10 17:45:00'
+),
+(
+    'cen-unirv-02',
+    'Ensaio Safrinha Milho — Área Experimental CTC / UniRV',
+    2,
+    'Equipe MIP — Agronomia UniRV',
+    'milho',
+    'spodoptera-frugiperda',
+    'ctc-comigo',
+    6,
+    8,
+    'Avaliação de mortalidade natural e predação larval no cartucho do milho (V4–V8) na Área Experimental de Culturas Alternativas / Parceria CTC Comigo.',
+    FALSE,
+    '2026-11-09 14:15:00',
+    '2026-11-09 16:40:00'
+),
+(
+    'cen-unirv-03',
+    'Dinâmica Populacional em Algodoeiro — Pós-Graduação Área 1',
+    3,
+    'Lab. Entomologia Agrícola — PPGPV UniRV',
+    'algodao',
+    'anthonomus-grandis',
+    'area-1-pos',
+    5,
+    12,
+    'Marcha analítica de botões florais atacados e sobrevivência pré-imaginal nos talhões experimentais de Pós-Graduação (Área 1 — UniRV).',
+    FALSE,
+    '2026-11-08 10:20:00',
+    '2026-11-08 15:10:00'
+);
+
+-- =========================================================================================
+-- 6. INSERINDO AS FASES DE DESENVOLVIMENTO DOS CENÁRIOS (Ov, N1, N2, N3, N4, Ad)
+-- =========================================================================================
+INSERT INTO cenario_fases (cenario_id, codigo_fase, label, ordem, is_initial, is_terminal, is_nymph)
+SELECT c.id, f.codigo_fase, f.label, f.ordem, f.is_initial, f.is_terminal, f.is_nymph
+FROM cenarios_analiticos c
+CROSS JOIN (
+    VALUES
+        ('Ov', 'Ovo (Ov)', 1, TRUE, FALSE, FALSE),
+        ('N1', 'Ninfa 1 (N1)', 2, FALSE, FALSE, TRUE),
+        ('N2', 'Ninfa 2 (N2)', 3, FALSE, FALSE, TRUE),
+        ('N3', 'Ninfa 3 (N3)', 4, FALSE, FALSE, TRUE),
+        ('N4', 'Ninfa 4 (N4)', 5, FALSE, FALSE, TRUE),
+        ('Ad', 'Adulto (Ad)', 6, FALSE, TRUE, FALSE)
+) AS f(codigo_fase, label, ordem, is_initial, is_terminal, is_nymph);
+
+-- =========================================================================================
+-- 7. INSERINDO OS TALHÕES DO CENÁRIO 1 (cen-unirv-01: 10 Talhões na UniRV)
+-- =========================================================================================
+INSERT INTO talhoes (id, cenario_id, numero_talhao, nome, area_experimental_id) VALUES
+(1,  'cen-unirv-01', 1,  'Talhão 1',  'fontes-do-saber'),
+(2,  'cen-unirv-01', 2,  'Talhão 2',  'fontes-do-saber'),
+(3,  'cen-unirv-01', 3,  'Talhão 3',  'fontes-do-saber'),
+(4,  'cen-unirv-01', 4,  'Talhão 4',  'fontes-do-saber'),
+(5,  'cen-unirv-01', 5,  'Talhão 5',  'area-2-pos'),
+(6,  'cen-unirv-01', 6,  'Talhão 6',  'area-2-pos'),
+(7,  'cen-unirv-01', 7,  'Talhão 7',  'ctc-comigo'),
+(8,  'cen-unirv-01', 8,  'Talhão 8',  'ctc-comigo'),
+(9,  'cen-unirv-01', 9,  'Talhão 9',  'area-1-pos'),
+(10, 'cen-unirv-01', 10, 'Talhão 10', 'area-1-pos'),
+-- Talhões do Cenário 2 (cen-unirv-02: 6 Talhões na Área CTC Comigo)
+(11, 'cen-unirv-02', 1,  'Talhão 1',  'ctc-comigo'),
+(12, 'cen-unirv-02', 2,  'Talhão 2',  'ctc-comigo'),
+(13, 'cen-unirv-02', 3,  'Talhão 3',  'ctc-comigo'),
+(14, 'cen-unirv-02', 4,  'Talhão 4',  'ctc-comigo'),
+(15, 'cen-unirv-02', 5,  'Talhão 5',  'ctc-comigo'),
+(16, 'cen-unirv-02', 6,  'Talhão 6',  'ctc-comigo'),
+-- Talhões do Cenário 3 (cen-unirv-03: 5 Talhões na Área 1 Pós-Graduação)
+(17, 'cen-unirv-03', 1,  'Talhão 1',  'area-1-pos'),
+(18, 'cen-unirv-03', 2,  'Talhão 2',  'area-1-pos'),
+(19, 'cen-unirv-03', 3,  'Talhão 3',  'area-1-pos'),
+(20, 'cen-unirv-03', 4,  'Talhão 4',  'area-1-pos'),
+(21, 'cen-unirv-03', 5,  'Talhão 5',  'area-1-pos');
+
+SELECT setval('talhoes_id_seq', 21, true);
+
+-- =========================================================================================
+-- 8. INSERINDO COORDENADAS GEORREFERENCIADAS DAS AMOSTRAS (amostras_coleta)
+-- =========================================================================================
+-- Gera pontos amostrais ao redor da coordenada central da área experimental de cada talhão
+INSERT INTO amostras_coleta (talhao_id, indice_amostra, latitude, longitude, data_hora_coleta, observacao)
+SELECT
+    t.id AS talhao_id,
+    gs.idx AS indice_amostra,
+    ROUND((ae.latitude - (FLOOR(gs.idx / 5.0) * 0.00028) + ((gs.idx % 2) * 0.00005) - (t.numero_talhao * 0.00012))::numeric, 6) AS latitude,
+    ROUND((ae.longitude + (((gs.idx % 5) - 2.0) * 0.00032) + ((t.numero_talhao % 3) * 0.00018))::numeric, 6) AS longitude,
+    '2026-11-10 08:30' AS data_hora_coleta,
+    ae.nome_curto || ' — ' || t.nome || ' — Amostra ' || (gs.idx + 1) AS observacao
+FROM talhoes t
+JOIN cenarios_analiticos c ON c.id = t.cenario_id
+JOIN areas_experimentais ae ON ae.id = t.area_experimental_id
+CROSS JOIN LATERAL generate_series(0, c.num_amostras_por_talhao - 1) AS gs(idx);
+
+-- =========================================================================================
+-- 9. INSERINDO AS CONTAGENS EXPERIMENTAIS REAIS DA PLANILHA (CENÁRIO 1: Talhões 1 a 10)
+-- =========================================================================================
+
+-- Talhão 1 (id = 1)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 1, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[9, 0, 8, 6, 5, 2, 5, 0, 0, 2]),
+        ('N1', ARRAY[0, 0, 0, 0, 0, 3, 0, 0, 0, 0]),
+        ('N2', ARRAY[0, 0, 2, 0, 0, 0, 1, 1, 0, 0]),
+        ('N3', ARRAY[1, 0, 1, 0, 2, 1, 3, 8, 0, 5]),
+        ('N4', ARRAY[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[4, 4, 4, 0, 4, 4, 4, 4, 4, 4])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 2 (id = 2)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 2, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[9, 0, 8, 6, 5, 2, 5, 0, 0, 2]),
+        ('N1', ARRAY[0, 0, 0, 0, 0, 3, 0, 0, 0, 0]),
+        ('N2', ARRAY[0, 0, 2, 0, 0, 0, 1, 1, 0, 0]),
+        ('N3', ARRAY[1, 0, 1, 0, 2, 1, 3, 8, 0, 5]),
+        ('N4', ARRAY[0, 0, 0, 0, 0, 2, 0, 0, 0, 1]),
+        ('Ad', ARRAY[4, 4, 4, 0, 4, 4, 4, 4, 4, 4])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 3 (id = 3)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 3, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[1, 2, 4, 3, 7, 0, 10, 5, 0, 0]),
+        ('N1', ARRAY[0, 0, 2, 2, 0, 0, 0, 0, 0, 0]),
+        ('N2', ARRAY[0, 0, 0, 3, 0, 0, 0, 0, 0, 0]),
+        ('N3', ARRAY[0, 0, 0, 1, 2, 0, 0, 1, 0, 0]),
+        ('N4', ARRAY[0, 0, 0, 1, 1, 0, 1, 0, 1, 0]),
+        ('Ad', ARRAY[5, 1, 7, 3, 9, 3, 4, 2, 2, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 4 (id = 4)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 4, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[0, 7, 0, 0, 3, 16, 25, 12, 5, 0]),
+        ('N1', ARRAY[2, 0, 0, 1, 0, 1, 6, 4, 7, 0]),
+        ('N2', ARRAY[0, 0, 0, 0, 0, 0, 2, 5, 0, 0]),
+        ('N3', ARRAY[0, 3, 0, 0, 0, 0, 0, 3, 0, 0]),
+        ('N4', ARRAY[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[1, 2, 1, 1, 3, 2, 7, 14, 2, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 5 (id = 5)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 5, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[0, 2, 2, 2, 0, 0, 5, 0, 2, 2]),
+        ('N1', ARRAY[0, 0, 1, 0, 0, 0, 7, 0, 6, 0]),
+        ('N2', ARRAY[0, 0, 3, 0, 0, 0, 0, 0, 2, 1]),
+        ('N3', ARRAY[0, 5, 2, 0, 0, 0, 0, 0, 3, 4]),
+        ('N4', ARRAY[0, 1, 1, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[1, 1, 2, 1, 2, 1, 2, 1, 1, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 6 (id = 6)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 6, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[5, 2, 7, 9, 4, 0, 5, 1, 2, 2]),
+        ('N1', ARRAY[0, 0, 3, 0, 2, 2, 0, 0, 6, 0]),
+        ('N2', ARRAY[0, 0, 1, 0, 0, 2, 0, 0, 2, 1]),
+        ('N3', ARRAY[0, 0, 0, 0, 0, 1, 1, 0, 3, 4]),
+        ('N4', ARRAY[0, 0, 0, 0, 0, 1, 0, 0, 0, 0]),
+        ('Ad', ARRAY[1, 1, 1, 1, 0, 1, 1, 1, 1, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 7 (id = 7)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 7, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[4, 0, 0, 0, 6, 0, 7, 0, 3, 1]),
+        ('N1', ARRAY[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ('N2', ARRAY[0, 0, 3, 0, 0, 0, 3, 0, 2, 0]),
+        ('N3', ARRAY[6, 0, 7, 2, 3, 1, 7, 0, 4, 6]),
+        ('N4', ARRAY[0, 0, 4, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[7, 8, 9, 11, 2, 2, 3, 5, 1, 2])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 8 (id = 8)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 8, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[9, 0, 1, 2, 1, 2, 0, 7, 5, 2]),
+        ('N1', ARRAY[0, 0, 2, 4, 0, 0, 2, 0, 0, 0]),
+        ('N2', ARRAY[0, 0, 0, 3, 0, 0, 0, 0, 0, 0]),
+        ('N3', ARRAY[1, 0, 0, 1, 0, 0, 0, 3, 0, 0]),
+        ('N4', ARRAY[0, 0, 4, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[1, 1, 5, 1, 1, 1, 1, 2, 1, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 9 (id = 9)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 9, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[8, 1, 8, 9, 4, 3, 0, 0, 7, 9]),
+        ('N1', ARRAY[0, 0, 0, 0, 0, 0, 0, 1, 3, 0]),
+        ('N2', ARRAY[2, 0, 0, 0, 0, 3, 0, 0, 1, 0]),
+        ('N3', ARRAY[1, 0, 3, 0, 0, 1, 0, 0, 0, 0]),
+        ('N4', ARRAY[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[1, 1, 2, 1, 1, 1, 1, 1, 1, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Talhão 10 (id = 10)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT 10, fase, idx - 1, val FROM (
+    VALUES
+        ('Ov', ARRAY[8, 1, 8, 9, 4, 3, 0, 0, 7, 9]),
+        ('N1', ARRAY[0, 0, 0, 0, 0, 0, 0, 1, 3, 0]),
+        ('N2', ARRAY[2, 0, 0, 0, 0, 3, 0, 0, 1, 0]),
+        ('N3', ARRAY[1, 0, 3, 0, 0, 1, 0, 0, 0, 0]),
+        ('N4', ARRAY[0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+        ('Ad', ARRAY[1, 1, 2, 1, 1, 1, 1, 1, 1, 1])
+) AS t(fase, arr) CROSS JOIN UNNEST(t.arr) WITH ORDINALITY AS u(val, idx);
+
+-- Contagens para Cenário 2 (Talhões 11..16, 8 amostras por talhão, derivados dos Talhões 1..6)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT
+    t2.id AS talhao_id,
+    cf.codigo_fase,
+    cf.indice_amostra,
+    cf.quantidade
+FROM talhoes t2
+JOIN contagens_fase cf ON cf.talhao_id = t2.numero_talhao
+WHERE t2.cenario_id = 'cen-unirv-02'
+  AND cf.indice_amostra < 8;
+
+-- Contagens para Cenário 3 (Talhões 17..21, 12 amostras por talhão, derivados dos Talhões 3..7)
+INSERT INTO contagens_fase (talhao_id, codigo_fase, indice_amostra, quantidade)
+SELECT
+    t3.id AS talhao_id,
+    cf.codigo_fase,
+    gs.idx AS indice_amostra,
+    cf.quantidade
+FROM talhoes t3
+CROSS JOIN generate_series(0, 11) AS gs(idx)
+JOIN contagens_fase cf
+  ON cf.talhao_id = (t3.numero_talhao + 2)
+ AND cf.indice_amostra = (gs.idx % 10)
+WHERE t3.cenario_id = 'cen-unirv-03';
+
+-- =========================================================================================
+-- 10. VIEWS ANALÍTICAS PARA CONSULTA RÁPIDA NO BANCO DE DADOS
+-- =========================================================================================
 CREATE OR REPLACE VIEW vw_resumo_cenarios AS
 SELECT
-    c.id,
-    c.nome,
-    c.criado_por,
-    c.cultura_id,
+    c.id AS cenario_id,
+    c.nome AS cenario_nome,
+    c.usuario_nome,
     cu.nome AS cultura_nome,
-    c.praga_id,
-    pr.nome AS praga_nome,
-    c.usar_100rx_planilha,
+    cu.nome_cientifico AS cultura_cientifico,
+    p.nome_comum AS praga_nome,
+    p.nome_cientifico AS praga_cientifico,
+    p.ordem AS praga_ordem,
+    ae.nome_curto AS area_experimental,
+    c.num_talhoes,
+    c.num_amostras_por_talhao,
+    (c.num_talhoes * c.num_amostras_por_talhao) AS total_pontos_amostrais,
+    c.ativo,
     c.criado_em,
-    c.atualizado_em,
-    (SELECT COUNT(*) FROM talhoes t WHERE t.cenario_id = c.id)::INT AS total_talhoes,
-    COALESCE((
-        SELECT COUNT(*)
-        FROM amostras_coleta a
-        JOIN talhoes t2 ON t2.id = a.talhao_id
-        WHERE t2.cenario_id = c.id AND t2.numero_talhao = 1
-    ), 0)::INT AS amostras_por_talhao,
-    (SELECT COUNT(*) FROM cenario_fases cf WHERE cf.cenario_id = c.id)::INT AS total_fases
+    c.atualizado_em
 FROM cenarios_analiticos c
 JOIN culturas cu ON cu.id = c.cultura_id
-JOIN pragas pr ON pr.id = c.praga_id;
+JOIN pragas p ON p.id = c.praga_id
+LEFT JOIN areas_experimentais ae ON ae.id = c.area_experimental_id
+ORDER BY c.criado_em DESC;
 
 CREATE OR REPLACE VIEW vw_soma_fases_por_talhao AS
 SELECT
     t.cenario_id,
     t.id AS talhao_id,
     t.numero_talhao,
-    t.nome_talhao,
-    t.area_experimental_id,
-    cf.ordem_fase,
-    cf.nome_fase,
-    COALESCE(SUM(co.quantidade_individuos), 0)::INT AS total_individuos
+    t.nome AS talhao_nome,
+    cf.codigo_fase,
+    SUM(cf.quantidade) AS soma_individuos,
+    ROUND(AVG(cf.quantidade), 2) AS media_por_amostra,
+    COUNT(cf.id) AS num_amostras
 FROM talhoes t
-JOIN cenario_fases cf ON cf.cenario_id = t.cenario_id
-LEFT JOIN contagens_fase co ON co.talhao_id = t.id AND co.ordem_fase = cf.ordem_fase
-GROUP BY t.cenario_id, t.id, t.numero_talhao, t.nome_talhao, t.area_experimental_id, cf.ordem_fase, cf.nome_fase
-ORDER BY t.cenario_id, t.numero_talhao, cf.ordem_fase;
+JOIN contagens_fase cf ON cf.talhao_id = t.id
+GROUP BY t.cenario_id, t.id, t.numero_talhao, t.nome, cf.codigo_fase
+ORDER BY t.cenario_id, t.numero_talhao, cf.codigo_fase;
 
--- ============================================================================
--- 4. CARGA INICIAL: USUÁRIOS (4 REGISTROS)
--- ============================================================================
+COMMIT;
 
-INSERT INTO usuarios (nome, email, cargo, instituicao) VALUES
-('Eng. Agr. Dr. Sergio Souza Novak', 'sergio.novak@unirv.edu.br', 'Professor / Pesquisador Titular', 'Universidade de Rio Verde (UniRV)'),
-('Equipe MIP — Agronomia UniRV', 'mip.agronomia@unirv.edu.br', 'Núcleo de Manejo Integrado de Pragas', 'Universidade de Rio Verde (UniRV)'),
-('Lab. Entomologia Agrícola — PPGPV', 'entomologia.ppgpv@unirv.edu.br', 'Programa de Pós-Graduação em Produção Vegetal', 'Universidade de Rio Verde (UniRV)'),
-('Guilherme Henrique Ferreira Silva', 'guilherme.silva@academico.unirv.edu.br', 'Pesquisador de Iniciação Científica', 'Universidade de Rio Verde (UniRV)');
-
--- ============================================================================
--- 5. CARGA INICIAL: 4 ÁREAS EXPERIMENTAIS DA UniRV (RIO VERDE - GO)
--- ============================================================================
-
-INSERT INTO areas_experimentais (id, nome, subtitulo, localizacao, hectares, lat_centro, lng_centro, poligono_coords, cor_poligono, descricao) VALUES
-(
-    'fontes-do-saber',
-    'Fazenda Experimental Fontes do Saber',
-    'Campus Universitário UniRV',
-    'Rio Verde — GO (Setor Universitário)',
-    145.00,
-    -17.7865,
-    -50.9620,
-    '[[-17.7825,-50.9675],[-17.7825,-50.9565],[-17.7905,-50.9565],[-17.7905,-50.9675]]'::jsonb,
-    '#b8860b',
-    'Área institucional de 145,0 ha subdividida em glebas experimentais de Soja, Milho, Algodão e Sorgo.'
-),
-(
-    'ctc-comigo',
-    'Estação Experimental CTC COMIGO',
-    'Anel Viário — Centro Tecnológico COMIGO',
-    'Rio Verde — GO (Anel Viário)',
-    220.00,
-    -17.7625,
-    -51.0335,
-    '[[-17.7575,-51.0405],[-17.7575,-51.0265],[-17.7675,-51.0265],[-17.7675,-51.0405]]'::jsonb,
-    '#2d5a3d',
-    'Complexo de 220,0 ha dedicado a ensaios fitossanitários de alta precisão e avaliação de cultivares no Cerrado.'
-),
-(
-    'darv-br060',
-    'Campo Experimental Tecnológico (DARV)',
-    'Distrito Agroindustrial (DARV / BR-060)',
-    'Rio Verde — GO (Rodovia BR-060)',
-    180.00,
-    -17.8280,
-    -50.8890,
-    '[[-17.8235,-50.8950],[-17.8235,-50.8830],[-17.8325,-50.8830],[-17.8325,-50.8950]]'::jsonb,
-    '#b5452e',
-    'Polígono de 180,0 ha voltado ao monitoramento de pragas polífagas em sucessão Soja–Milho Safrinha.'
-),
-(
-    'vale-rio-verdao',
-    'Estação Agronômica Vale do Rio Verdão',
-    'Montividiu / Rio Verde (Pivô Central)',
-    'Rio Verde / Montividiu — GO',
-    310.00,
-    -17.5950,
-    -51.1150,
-    '[[-17.5890,-51.1230],[-17.5890,-51.1070],[-17.6010,-51.1070],[-17.6010,-51.1230]]'::jsonb,
-    '#4a6b82',
-    'Área irrigada sob pivô central de 310,0 ha com alta pressão populacional de percevejos e lepidópteros.'
-);
-
--- ============================================================================
--- 6. CARGA INICIAL: 8 CULTURAS AGRÍCOLAS
--- ============================================================================
-
-INSERT INTO culturas (id, nome, nome_cientifico, familia, descricao, icone, cor_tema, ordem_exibicao) VALUES
-('soja', 'Soja', 'Glycine max', 'Fabaceae', 'Principal oleaginosa do agronegócio brasileiro, suscetível a desfolhadores e percevejos sugadores de vagens.', 'assets/culturas/soja.svg', '#3a6b35', 1),
-('milho', 'Milho', 'Zea mays', 'Poaceae', 'Gramínea de alto potencial produtivo cultivada em safra e safrinha, alvo de lagartas e cigarrinhas.', 'assets/culturas/milho.svg', '#b8860b', 2),
-('algodao', 'Algodão', 'Gossypium hirsutum', 'Malvaceae', 'Fibra vegetal de elevado valor agregado com complexo fenológico exigente em manejo fitossanitário.', 'assets/culturas/algodao.svg', '#4b6b53', 3),
-('cafe', 'Café', 'Coffea arabica', 'Rubiaceae', 'Cultura perene de alto valor comercial monitorada para broca-dos-frutos, bicho-mineiro e ácaros.', 'assets/culturas/cafe.svg', '#6b4226', 4),
-('cana', 'Cana-de-Açúcar', 'Saccharum officinarum', 'Poaceae', 'Cultura semiperene bioenergética de alta biomassa para açúcar e etanol no Centro-Oeste.', 'assets/culturas/cana.svg', '#4d7c2b', 5),
-('feijao', 'Feijão', 'Phaseolus vulgaris', 'Fabaceae', 'Leguminosa alimentícia de ciclo curto altamente suscetível a insetos vetores de viroses e vaquinhas.', 'assets/culturas/feijao.svg', '#7c5333', 6),
-('trigo', 'Trigo', 'Triticum aestivum', 'Poaceae', 'Cereal de inverno e cerrado irrigado monitorado para pulgões transmissores de viroses e percevejos.', 'assets/culturas/trigo.svg', '#a67c2e', 7),
-('sorgo', 'Sorgo', 'Sorghum bicolor', 'Poaceae', 'Cultura rústica tolerante ao estresse hídrico na safrinha, hospedeira de pulgões e lagartas.', 'assets/culturas/sorgo.svg', '#8a4f2d', 8);
-
--- ============================================================================
--- 7. CARGA INICIAL: 30 PRAGAS AGRÍCOLAS VINCULADAS ÀS 8 CULTURAS
--- ============================================================================
-
-INSERT INTO pragas (id, cultura_id, nome, nome_cientifico, ordem_taxonomica, familia_taxonomica, severidade, descricao_dano, icone, fases_sugeridas) VALUES
--- SOJA (5 pragas)
-('percevejo-marrom', 'soja', 'Percevejo-marrom', 'Euschistus heros', 'Hemiptera', 'Pentatomidae', 'Chave', 'Suga grãos e vagens causando retenção foliar (soja louca) e redução direta de peso e qualidade fisiológica.', 'assets/pragas/hemiptera.svg', '["Ovo (Ov)","Ninfa 1 (N1)","Ninfa 2 (N2)","Ninfa 3 (N3)","Ninfa 4 (N4)","Adulto (Ad)"]'::jsonb),
-('lagarta-da-soja', 'soja', 'Lagarta-da-soja', 'Anticarsia gemmatalis', 'Lepidoptera', 'Erebidae', 'Principal', 'Desfolhador severo capaz de consumir até 100% da área foliar do dossel durante o estádio vegetativo e reprodutivo.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb),
-('lagarta-falsa-medideira', 'soja', 'Lagarta-falsa-medideira', 'Chrysodeixis includens', 'Lepidoptera', 'Noctuidae', 'Chave', 'Alimenta-se do parênquima foliar deixando as nervuras intactas (aspecto rendilhado) no terço médio e inferior.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb),
-('percevejo-verde', 'soja', 'Percevejo-verde', 'Nezara viridula', 'Hemiptera', 'Pentatomidae', 'Principal', 'Perfura vagens em enchimento provocando chochamento de grãos, manchas escuras e abertura para fungos.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Ninfa 5","Adulto"]'::jsonb),
-('mosca-branca-soja', 'soja', 'Mosca-branca', 'Bemisia tabaci', 'Hemiptera', 'Aleyrodidae', 'Secundária', 'Suga seiva elaborada, excreta honeydew favorecendo fumagina e transmite o vírus da necrose da haste.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4 (Pupário)","Adulto"]'::jsonb),
-
--- MILHO (4 pragas)
-('lagarta-do-cartucho', 'milho', 'Lagarta-do-cartucho', 'Spodoptera frugiperda', 'Lepidoptera', 'Noctuidae', 'Chave', 'Destrói o cartucho foliar e pode atacar a espiga, causando falhas no estande e perdas de até 50% na produtividade.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb),
-('cigarrinha-do-milho', 'milho', 'Cigarrinha-do-milho', 'Dalbulus maidis', 'Hemiptera', 'Cicadellidae', 'Chave', 'Vetor obrigatório dos enfezamentos pálido e vermelho e do vírus da risca, comprometendo espigas e colmos.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Ninfa 5","Adulto"]'::jsonb),
-('lagarta-da-espiga', 'milho', 'Lagarta-da-espiga', 'Helicoverpa zea', 'Lepidoptera', 'Noctuidae', 'Principal', 'Consome os estilos-estigmas (cabelos) e os grãos leitosos da ponta da espiga, favorecendo micotoxinas.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb),
-('percevejo-barriga-verde', 'milho', 'Percevejo-barriga-verde', 'Diceraeus melacanthus', 'Hemiptera', 'Pentatomidae', 'Principal', 'Ataca plântulas recém-emergidas na base do colmo injetando toxinas que causam perfilhamento e morte do ponto de crescimento.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-
--- ALGODÃO (4 pragas)
-('bicudo-do-algodoeiro', 'algodao', 'Bicudo-do-algodoeiro', 'Anthonomus grandis', 'Coleoptera', 'Curculionidae', 'Chave', 'Realiza oviposição e alimentação dentro dos botões florais e maçãs, provocando queda prematura e perda total de fibra.', 'assets/pragas/coleoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-('lagarta-das-macas', 'algodao', 'Lagarta-das-maçãs', 'Chloridea virescens', 'Lepidoptera', 'Noctuidae', 'Principal', 'Perfura botões florais e maçãs em formação, destruindo estruturas reprodutivas e expondo o capulho a patógenos.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb),
-('curuquere-algodoeiro', 'algodao', 'Curuquerê-do-algodoeiro', 'Alabama argillacea', 'Lepidoptera', 'Erebidae', 'Principal', 'Desfolhador voraz que reduz a área fotossintética e suja a pluma aberta durante a colheita.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-('pulgao-do-algodoeiro', 'algodao', 'Pulgão-do-algodoeiro', 'Aphis gossypii', 'Hemiptera', 'Aphididae', 'Secundária', 'Transmite a virose do mosaico das nervuras (doença azul) e provoca encarquilhamento severo do ponteiro.', 'assets/pragas/hemiptera.svg', '["Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-
--- CAFÉ (4 pragas)
-('bicho-mineiro-cafe', 'cafe', 'Bicho-mineiro-do-cafeeiro', 'Leucoptera coffeella', 'Lepidoptera', 'Lyonetiidae', 'Chave', 'As larvas constroem minas necrosadas nas folhas provocando desfolha acentuada e queda de produtividade na safra seguinte.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-('broca-do-cafe', 'cafe', 'Broca-do-café', 'Hypothenemus hampei', 'Coleoptera', 'Curculionidae', 'Chave', 'Perfura a coroa do fruto cereja até a semente, causando queda de chumbinhos, perda de peso e depreciação da bebida.', 'assets/pragas/coleoptera.svg', '["Ovo","Larva L1","Larva L2","Pupa","Adulto"]'::jsonb),
-('cigarra-do-cafeeiro', 'cafe', 'Cigarra-do-cafeeiro', 'Quesada gigas', 'Hemiptera', 'Cicadidae', 'Principal', 'Ninfas subterrâneas sugam continuamente a seiva das raízes causando depauperamento progressivo da lavoura.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-('cochonilha-roseta', 'cafe', 'Cochonilha-da-roseta', 'Planococcus citri', 'Hemiptera', 'Pseudococcidae', 'Secundária', 'Aloja-se nas rosetas florais e frutos jovens sugando seiva e provocando secamento dos botões.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Adulto"]'::jsonb),
-
--- CANA-DE-AÇÚCAR (3 pragas)
-('broca-da-cana', 'cana', 'Broca-da-cana', 'Diatraea saccharalis', 'Lepidoptera', 'Crambidae', 'Chave', 'Abre galerias longitudinais nos colmos causando morte da gema apical (coração morto), tombamento e podridão vermelha.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb),
-('cigarrinha-das-raizes', 'cana', 'Cigarrinha-das-raízes', 'Mahanarva fimbriolata', 'Hemiptera', 'Cercopidae', 'Chave', 'Ninfas sugam raízes sob a palhada e adultos injetam toxinas nas folhas (queima da cana), reduzindo drasticamente o ATR.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Ninfa 5","Adulto"]'::jsonb),
-('bicudo-da-cana', 'cana', 'Gorgulho-da-cana', 'Sphenophorus levis', 'Coleoptera', 'Curculionidae', 'Principal', 'Larvas abrem galerias nos rizomas e base dos colmos provocando falhas de rebrota e morte de touceiras.', 'assets/pragas/coleoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-
--- FEIJÃO (4 pragas)
-('mosca-branca-feijao', 'feijao', 'Mosca-branca-do-feijoeiro', 'Bemisia tabaci MEAM1', 'Hemiptera', 'Aleyrodidae', 'Chave', 'Principal vetor do mosaico-dourado do feijoeiro, doença viral capaz de inviabilizar totalmente a produção de vagens.', 'assets/pragas/hemiptera.svg', '["Ovo","Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-('vaquinha-verde-amarela', 'feijao', 'Vaquinha-verde-amarela', 'Diabrotica speciosa', 'Coleoptera', 'Chrysomelidae', 'Principal', 'Adultos perfuram folhas reduzindo área fotossintética enquanto larvas subterrâneas danificam raízes e nódulos.', 'assets/pragas/coleoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-('tripes-do-feijoeiro', 'feijao', 'Tripes-do-feijoeiro', 'Caliothrips phaseoli', 'Thysanoptera', 'Thripidae', 'Secundária', 'Raspa a epiderme foliar e floral sugando conteúdo celular, gerando aspecto prateado e abortamento de flores.', 'assets/pragas/thysanoptera.svg', '["Ovo","Larva 1","Larva 2","Pré-pupa","Pupa","Adulto"]'::jsonb),
-('lagarta-elasmo', 'feijao', 'Lagarta-elasmo', 'Elasmopalpus lignosellus', 'Lepidoptera', 'Pyralidae', 'Principal', 'Penetra no colo de plântulas jovens abrindo galeria ascendente que provoca murcha e morte rápida do estande.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-
--- TRIGO (3 pragas)
-('pulgao-da-espiga', 'trigo', 'Pulgão-da-espiga', 'Sitobion avenae', 'Hemiptera', 'Aphididae', 'Chave', 'Coloniza espigas em enchimento reduzindo o peso hectolítrico dos grãos e transmitindo o vírus do nanismo amarelo (BYDV).', 'assets/pragas/hemiptera.svg', '["Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-('pulgao-verde-cereais', 'trigo', 'Pulgão-verde-dos-cereais', 'Schizaphis graminum', 'Hemiptera', 'Aphididae', 'Principal', 'Injeta saliva fitotóxica nas folhas causando clorose e necrose precoce no perfilhamento.', 'assets/pragas/hemiptera.svg', '["Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-('coro-do-trigo', 'trigo', 'Coró-das-pastagens/trigo', 'Diloboderus abderus', 'Coleoptera', 'Scarabaeidae', 'Principal', 'Larvas subterrâneas cortam raízes e plântulas em sistema de plantio direto causando reboleiras sem estande.', 'assets/pragas/coleoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-
--- SORGO (3 pragas)
-('pulgao-amarelo-sorgo', 'sorgo', 'Pulgão-amarelo-do-sorgo', 'Melanaphis sacchari', 'Hemiptera', 'Aphididae', 'Chave', 'Explosão populacional na face abaxial das folhas com intensa excreção de mela, necrose foliar e acamamento.', 'assets/pragas/hemiptera.svg', '["Ninfa 1","Ninfa 2","Ninfa 3","Ninfa 4","Adulto"]'::jsonb),
-('mosca-do-sorgo', 'sorgo', 'Mosca-do-sorgo', 'Stenodiplosis sorghicola', 'Diptera', 'Cecidomyiidae', 'Chave', 'Larvas se alimentam do ovário das espiguetas durante a antese impedindo a formação da cariopse (panícula chocha).', 'assets/pragas/diptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Pupa","Adulto"]'::jsonb),
-('lagarta-militar-sorgo', 'sorgo', 'Lagarta-do-cartucho no Sorgo', 'Spodoptera frugiperda', 'Lepidoptera', 'Noctuidae', 'Principal', 'Ataca o cartucho foliar e panículas em emissão reduzindo severamente o acúmulo de matéria seca.', 'assets/pragas/lepidoptera.svg', '["Ovo","Larva L1","Larva L2","Larva L3","Larva L4","Pupa","Adulto"]'::jsonb);
-
--- ============================================================================
--- 8. CARGA INICIAL: 3 CENÁRIOS ANALÍTICOS COMPLETOS (TALHÕES + AMOSTRAS + CONTAGENS)
--- ============================================================================
-
-INSERT INTO cenarios_analiticos (id, nome, criado_por, usuario_id, cultura_id, praga_id, observacoes, usar_100rx_planilha, criado_em) VALUES
-(
-    'cenario-soja-percevejo',
-    'Monitoramento Safra 2026/27 — Fazenda Fontes do Saber (UniRV)',
-    'Eng. Agr. Dr. Sergio Souza Novak',
-    1,
-    'soja',
-    'percevejo-marrom',
-    'Monitoramento de coortes de Euschistus heros em 10 talhões georreferenciados na Fazenda Fontes do Saber e estações parceiras da UniRV.',
-    FALSE,
-    '2026-10-10 08:30:00-03'
-),
-(
-    'cenario-milho-cartucho',
-    'Ensaio Safrinha Milho — Área Experimental CTC / UniRV',
-    'Equipe MIP — Agronomia UniRV',
-    2,
-    'milho',
-    'lagarta-do-cartucho',
-    'Acompanhamento de mortalidade natural de Spodoptera frugiperda em híbrido convencional no Centro Tecnológico COMIGO.',
-    FALSE,
-    '2026-10-15 14:15:00-03'
-),
-(
-    'cenario-algodao-bicudo',
-    'Dinâmica Populacional em Algodoeiro — Pós-Graduação Área 1',
-    'Lab. Entomologia Agrícola — PPGPV',
-    3,
-    'algodao',
-    'bicudo-do-algodoeiro',
-    'Avaliação de mortalidade de Anthonomus grandis por estágio em parcelas experimentais do DARV e Vale do Rio Verdão.',
-    FALSE,
-    '2026-10-20 10:20:00-03'
-);
-
--- Fases do Cenário 1 (Soja / Percevejo-marrom - 6 fases)
-INSERT INTO cenario_fases (cenario_id, ordem_fase, nome_fase) VALUES
-('cenario-soja-percevejo', 0, 'Ovo (Ov)'),
-('cenario-soja-percevejo', 1, 'Ninfa 1 (N1)'),
-('cenario-soja-percevejo', 2, 'Ninfa 2 (N2)'),
-('cenario-soja-percevejo', 3, 'Ninfa 3 (N3)'),
-('cenario-soja-percevejo', 4, 'Ninfa 4 (N4)'),
-('cenario-soja-percevejo', 5, 'Adulto (Ad)');
-
--- Fases do Cenário 2 (Milho / Lagarta-do-cartucho - 7 fases)
-INSERT INTO cenario_fases (cenario_id, ordem_fase, nome_fase) VALUES
-('cenario-milho-cartucho', 0, 'Ovo'),
-('cenario-milho-cartucho', 1, 'Larva L1'),
-('cenario-milho-cartucho', 2, 'Larva L2'),
-('cenario-milho-cartucho', 3, 'Larva L3'),
-('cenario-milho-cartucho', 4, 'Larva L4'),
-('cenario-milho-cartucho', 5, 'Pupa'),
-('cenario-milho-cartucho', 6, 'Adulto');
-
--- Fases do Cenário 3 (Algodão / Bicudo - 6 fases)
-INSERT INTO cenario_fases (cenario_id, ordem_fase, nome_fase) VALUES
-('cenario-algodao-bicudo', 0, 'Ovo'),
-('cenario-algodao-bicudo', 1, 'Larva L1'),
-('cenario-algodao-bicudo', 2, 'Larva L2'),
-('cenario-algodao-bicudo', 3, 'Larva L3'),
-('cenario-algodao-bicudo', 4, 'Pupa'),
-('cenario-algodao-bicudo', 5, 'Adulto');
-
--- Popula talhões, amostras georreferenciadas e contagens realistas para os 3 cenários
-DO $$
-DECLARE
-    v_talhao_id INT;
-    v_num INT;
-    v_am INT;
-    v_fase INT;
-    v_area_id VARCHAR(64);
-    v_lat_base DOUBLE PRECISION;
-    v_lng_base DOUBLE PRECISION;
-    v_lat_t DOUBLE PRECISION;
-    v_lng_t DOUBLE PRECISION;
-    v_areas VARCHAR(64)[] := ARRAY['fontes-do-saber', 'ctc-comigo', 'darv-br060', 'vale-rio-verdao'];
-    v_lats DOUBLE PRECISION[] := ARRAY[-17.7865, -17.7625, -17.8280, -17.5950];
-    v_lngs DOUBLE PRECISION[] := ARRAY[-50.9620, -51.0335, -50.8890, -51.1150];
-    v_idx_area INT;
-    v_base_count INT;
-    v_row_vals INT[];
-BEGIN
-    -- =========================================================================
-    -- CENÁRIO 1: 10 Talhões x 10 Amostras x 6 Fases (Soja / Percevejo-marrom)
-    -- Mortalidade mais variável e crítica no estágio Ovo (Ov) e Ninfa 3 (N3)
-    -- =========================================================================
-    FOR v_num IN 1..10 LOOP
-        v_idx_area := ((v_num - 1) % 4) + 1;
-        v_area_id := v_areas[v_idx_area];
-        v_lat_base := v_lats[v_idx_area];
-        v_lng_base := v_lngs[v_idx_area];
-        v_lat_t := v_lat_base + (((v_num - 1) / 4)::INT - 0.5) * 0.0022;
-        v_lng_t := v_lng_base + ((v_num % 2) - 0.5) * 0.0024;
-
-        INSERT INTO talhoes (cenario_id, area_experimental_id, numero_talhao, nome_talhao, lat_centro, lng_centro)
-        VALUES ('cenario-soja-percevejo', v_area_id, v_num, 'Talhão ' || v_num, v_lat_t, v_lng_t)
-        RETURNING id INTO v_talhao_id;
-
-        -- Totais decrescentes realistas por estágio (variando entre talhões para gerar Ktotal significativo)
-        -- Valores por amostra: 10 amostras
-        FOR v_am IN 0..9 LOOP
-            INSERT INTO amostras_coleta (talhao_id, indice_amostra, codigo_amostra, latitude, longitude)
-            VALUES (
-                v_talhao_id,
-                v_am,
-                'A' || (v_am + 1),
-                v_lat_t + ((v_am / 5)::INT - 0.5) * 0.0007 + ((v_am % 2) - 0.5) * 0.00015,
-                v_lng_t + ((v_am % 5) - 2.0) * 0.00045
-            );
-
-            -- Contagens por fase (0..5) com decaimento garantido L_x > L_{x+1}
-            v_row_vals := ARRAY[
-                8 + ((v_num * 3 + v_am) % 6),       -- Ovo: ~8..13 por amostra (~100-120/talhão)
-                5 + ((v_num + v_am) % 3),           -- N1:  ~5..7
-                4 + ((v_num + v_am) % 3),           -- N2:  ~4..6 (ajustado abaixo para nunca exceder N1)
-                3 + ((v_num + v_am) % 2),           -- N3
-                2 + ((v_am) % 2),                   -- N4
-                1 + ((v_num + v_am) % 2)            -- Adulto
-            ];
-
-            -- Garante monotonicidade na amostra e forte variabilidade no Ovo entre talhões
-            IF v_num IN (2, 5, 8, 10) THEN
-                v_row_vals[1] := v_row_vals[1] + 5;
-            ELSIF v_num IN (3, 7) THEN
-                v_row_vals[1] := v_row_vals[1] - 2;
-            END IF;
-
-            IF v_row_vals[2] >= v_row_vals[1] THEN v_row_vals[2] := GREATEST(1, v_row_vals[1] - 2); END IF;
-            IF v_row_vals[3] >= v_row_vals[2] THEN v_row_vals[3] := GREATEST(1, v_row_vals[2] - 1); END IF;
-            IF v_row_vals[4] > v_row_vals[3] THEN v_row_vals[4] := v_row_vals[3]; END IF;
-            IF v_row_vals[5] > v_row_vals[4] THEN v_row_vals[5] := v_row_vals[4]; END IF;
-            IF v_row_vals[6] > v_row_vals[5] THEN v_row_vals[6] := GREATEST(1, v_row_vals[5] - 1); END IF;
-
-            FOR v_fase IN 0..5 LOOP
-                INSERT INTO contagens_fase (talhao_id, ordem_fase, indice_amostra, quantidade_individuos)
-                VALUES (v_talhao_id, v_fase, v_am, v_row_vals[v_fase + 1]);
-            END LOOP;
-        END LOOP;
-    END LOOP;
-
-    -- =========================================================================
-    -- CENÁRIO 2: 6 Talhões x 8 Amostras x 7 Fases (Milho / Lagarta-do-cartucho)
-    -- =========================================================================
-    FOR v_num IN 1..6 LOOP
-        v_idx_area := ((v_num) % 4) + 1;
-        v_area_id := v_areas[v_idx_area];
-        v_lat_t := v_lats[v_idx_area] + ((v_num - 3) * 0.0008);
-        v_lng_t := v_lngs[v_idx_area] + ((v_num % 3 - 1) * 0.0011);
-
-        INSERT INTO talhoes (cenario_id, area_experimental_id, numero_talhao, nome_talhao, lat_centro, lng_centro)
-        VALUES ('cenario-milho-cartucho', v_area_id, v_num, 'Talhão ' || v_num, v_lat_t, v_lng_t)
-        RETURNING id INTO v_talhao_id;
-
-        FOR v_am IN 0..7 LOOP
-            INSERT INTO amostras_coleta (talhao_id, indice_amostra, codigo_amostra, latitude, longitude)
-            VALUES (
-                v_talhao_id,
-                v_am,
-                'A' || (v_am + 1),
-                v_lat_t + ((v_am / 4)::INT - 0.5) * 0.0006,
-                v_lng_t + ((v_am % 4) - 1.5) * 0.0004
-            );
-
-            v_base_count := 14 + ((v_num * 2 + v_am) % 5);
-            v_row_vals := ARRAY[
-                v_base_count,
-                GREATEST(1, v_base_count - 3 - (v_num % 2)),
-                GREATEST(1, v_base_count - 5 - (v_num % 3)),
-                GREATEST(1, v_base_count - 7 - (v_num % 2)),
-                GREATEST(1, v_base_count - 9),
-                GREATEST(1, v_base_count - 11),
-                GREATEST(1, v_base_count - 12)
-            ];
-
-            FOR v_fase IN 0..6 LOOP
-                INSERT INTO contagens_fase (talhao_id, ordem_fase, indice_amostra, quantidade_individuos)
-                VALUES (v_talhao_id, v_fase, v_am, v_row_vals[v_fase + 1]);
-            END LOOP;
-        END LOOP;
-    END LOOP;
-
-    -- =========================================================================
-    -- CENÁRIO 3: 5 Talhões x 10 Amostras x 6 Fases (Algodão / Bicudo)
-    -- =========================================================================
-    FOR v_num IN 1..5 LOOP
-        v_idx_area := ((v_num + 1) % 4) + 1;
-        v_area_id := v_areas[v_idx_area];
-        v_lat_t := v_lats[v_idx_area] + ((v_num - 2.5) * 0.0007);
-        v_lng_t := v_lngs[v_idx_area] + ((v_num % 2 - 0.5) * 0.0012);
-
-        INSERT INTO talhoes (cenario_id, area_experimental_id, numero_talhao, nome_talhao, lat_centro, lng_centro)
-        VALUES ('cenario-algodao-bicudo', v_area_id, v_num, 'Talhão ' || v_num, v_lat_t, v_lng_t)
-        RETURNING id INTO v_talhao_id;
-
-        FOR v_am IN 0..9 LOOP
-            INSERT INTO amostras_coleta (talhao_id, indice_amostra, codigo_amostra, latitude, longitude)
-            VALUES (
-                v_talhao_id,
-                v_am,
-                'A' || (v_am + 1),
-                v_lat_t + ((v_am / 5)::INT - 0.5) * 0.0006,
-                v_lng_t + ((v_am % 5) - 2.0) * 0.0004
-            );
-
-            v_base_count := 11 + ((v_num + v_am) % 4);
-            v_row_vals := ARRAY[
-                v_base_count,
-                GREATEST(1, v_base_count - 2),
-                GREATEST(1, v_base_count - 4 - (v_num % 2)),
-                GREATEST(1, v_base_count - 6 - (v_num % 3)),
-                GREATEST(1, v_base_count - 8),
-                GREATEST(1, v_base_count - 9)
-            ];
-
-            FOR v_fase IN 0..5 LOOP
-                INSERT INTO contagens_fase (talhao_id, ordem_fase, indice_amostra, quantidade_individuos)
-                VALUES (v_talhao_id, v_fase, v_am, v_row_vals[v_fase + 1]);
-            END LOOP;
-        END LOOP;
-    END LOOP;
-END $$;

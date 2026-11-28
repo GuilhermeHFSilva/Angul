@@ -3,6 +3,8 @@ export interface SamplePoint {
   codigoAmostra: string;
   latitude: number;
   longitude: number;
+  dataHoraColeta?: string;
+  observacao?: string | null;
 }
 
 export interface PlotData {
@@ -62,6 +64,7 @@ export interface AtualizarMetadadosPayload {
 export interface StageLifeRow {
   stageIndex: number;
   stageName: string;
+  soma: number;
   Lx: number;
   dx: number;
   lx: number;
@@ -97,6 +100,7 @@ export interface MeanLifeRow {
   epDx: number;
   meanStdLx: number;
   epStdLx: number;
+  dpStdLx: number;
   meanStdDx: number;
   epStdDx: number;
   meanLxPct: number;

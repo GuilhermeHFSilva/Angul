@@ -23,8 +23,10 @@ export interface CenarioComAnalise {
 export class CenarioService {
   constructor(
     @Inject(CenarioRepository) private readonly cenarioRepo: CenarioRepository,
-    @Inject(CatalogoRepository) private readonly catalogoRepo: CatalogoRepository,
-    @Inject(LifeTableMathEngine) private readonly mathEngine: LifeTableMathEngine,
+    @Inject(CatalogoRepository)
+    private readonly catalogoRepo: CatalogoRepository,
+    @Inject(LifeTableMathEngine)
+    private readonly mathEngine: LifeTableMathEngine,
   ) {}
 
   public async listarCenarios(): Promise<CenarioAnaliticoModel[]> {
@@ -53,7 +55,10 @@ export class CenarioService {
       throw new ApiException(400, 'O nome do cenário analítico é obrigatório.');
     }
     if (!criadoPor) {
-      throw new ApiException(400, 'O nome do agrônomo/usuário responsável é obrigatório.');
+      throw new ApiException(
+        400,
+        'O nome do agrônomo/usuário responsável é obrigatório.',
+      );
     }
 
     const qtdTalhoes = Number(dto.quantidadeTalhoes);
@@ -98,7 +103,7 @@ export class CenarioService {
     const fases =
       praga.fasesSugeridas.length >= 2
         ? praga.fasesSugeridas
-        : ['Ovo', 'Jovem', 'Adulto'];
+        : ['Ovo (Ov)', 'Ninfa 1 (N1)', 'Adulto (Ad)'];
 
     const talhoes = this.gerarTalhoesIniciais(
       qtdTalhoes,
@@ -108,7 +113,7 @@ export class CenarioService {
       Boolean(dto.iniciarZerado),
     );
 
-    const id = `cenario-${Date.now().toString(36)}-${Math.random()
+    const id = `cen-${Date.now().toString(36)}-${Math.random()
       .toString(36)
       .slice(2, 6)}`;
 
@@ -119,8 +124,8 @@ export class CenarioService {
       usuarioId: dto.usuarioId ?? null,
       culturaId: cultura.id,
       pragaId: praga.id,
+      areaExperimentalId: areas[0]?.id ?? null,
       observacoes: dto.observacoes?.trim() ?? '',
-      usar100rxPlanilha: false,
       fases,
       talhoes,
     });
@@ -177,10 +182,12 @@ export class CenarioService {
         codigoAmostra: a.codigoAmostra || `A${aIdx + 1}`,
         latitude: Number(a.latitude),
         longitude: Number(a.longitude),
+        dataHoraColeta: a.dataHoraColeta,
+        observacao: a.observacao,
       }));
       const contagens = fasesLimpa.map((_, fIdx) =>
         amostras.map((_, aIdx) =>
-          Math.max(0, Math.round(Number(t.contagensPorFase?.[fIdx]?.[aIdx] ?? 0))),
+          Math.max(0, Number(t.contagensPorFase?.[fIdx]?.[aIdx] ?? 0)),
         ),
       );
       return {
@@ -198,7 +205,6 @@ export class CenarioService {
       id,
       fasesLimpa,
       talhoesNormalizados,
-      dto.usar100rxPlanilha,
     );
     if (!atualizado) {
       throw new ApiException(404, `Cenário "${id}" não encontrado.`);
@@ -223,12 +229,15 @@ export class CenarioService {
       !Number.isInteger(indiceAmostra) ||
       indiceAmostra < 0
     ) {
-      throw new ApiException(400, 'Índices de talhão, fase ou amostra inválidos.');
+      throw new ApiException(
+        400,
+        'Índices de talhão, fase ou amostra inválidos.',
+      );
     }
     if (!Number.isFinite(quantidade) || quantidade < 0) {
       throw new ApiException(
         400,
-        'A quantidade de indivíduos deve ser um inteiro não-negativo.',
+        'A quantidade de indivíduos deve ser um valor não-negativo.',
       );
     }
 
@@ -237,12 +246,12 @@ export class CenarioService {
       numeroTalhao,
       ordemFase,
       indiceAmostra,
-      Math.round(quantidade),
+      quantidade,
     );
     if (!ok) {
       throw new ApiException(
         404,
-        `Talhão ${numeroTalhao} do cenário "${cenarioId}" não encontrado.`,
+        `Talhão ${numeroTalhao} ou fase ${ordemFase} do cenário "${cenarioId}" não encontrado.`,
       );
     }
 
@@ -256,7 +265,10 @@ export class CenarioService {
     lng: number,
   ): Promise<CenarioAnaliticoModel> {
     if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
-      throw new ApiException(400, 'Latitude e longitude válidas são obrigatórias.');
+      throw new ApiException(
+        400,
+        'Latitude e longitude válidas são obrigatórias.',
+      );
     }
 
     const cenario = await this.cenarioRepo.buscarCenarioPorId(cenarioId);
@@ -288,8 +300,6 @@ export class CenarioService {
     const atualizado = await this.cenarioRepo.moverRegiaoTalhao(
       cenarioId,
       numeroTalhao,
-      Number(lat.toFixed(6)),
-      Number(lng.toFixed(6)),
       areaMaisProxima?.id ?? null,
       novasAmostras,
     );
@@ -300,7 +310,7 @@ export class CenarioService {
   }
 
   public async duplicarCenario(id: string): Promise<CenarioAnaliticoModel> {
-    const novoId = `cenario-${Date.now().toString(36)}-${Math.random()
+    const novoId = `cen-${Date.now().toString(36)}-${Math.random()
       .toString(36)
       .slice(2, 6)}`;
     const clonado = await this.cenarioRepo.duplicarCenario(id, novoId);
@@ -373,10 +383,13 @@ export class CenarioService {
     return Array.from({ length: qtdTalhoes }, (_, tIdx) => {
       const area = areas[tIdx % areas.length];
       const latCenter = Number(
-        (area.latCentro + ((Math.floor(tIdx / areas.length) % 3) - 1) * 0.0014).toFixed(6),
+        (
+          area.latCentro -
+          ((Math.floor(tIdx / areas.length) % 3) - 1) * 0.0005
+        ).toFixed(6),
       );
       const lngCenter = Number(
-        (area.lngCentro + (((tIdx % 2) - 0.5) * 0.0016)).toFixed(6),
+        (area.lngCentro + ((tIdx % 2) - 0.5) * 0.0006).toFixed(6),
       );
 
       const amostras: PontoAmostralModel[] = Array.from(
@@ -388,40 +401,33 @@ export class CenarioService {
             indiceAmostra: aIdx,
             codigoAmostra: `A${aIdx + 1}`,
             latitude: Number(
-              (latCenter + (r - (rows - 1) / 2) * 0.00042).toFixed(6),
+              (latCenter + (r - (rows - 1) / 2) * 0.00028).toFixed(6),
             ),
             longitude: Number(
-              (lngCenter + (c - (cols - 1) / 2) * 0.00045).toFixed(6),
+              (lngCenter + (c - (cols - 1) / 2) * 0.00032).toFixed(6),
             ),
           };
         },
       );
 
+      // No modelo ecológico da planilha oficial (Pereira et al. / dados.xlsx),
+      // cada linha imatura registra os indivíduos perdidos/mortos naquela fase e a última linha registra adultos sobreviventes.
       const contagensPorFase: number[][] = Array.from(
         { length: qtdFases },
         (_, fIdx) =>
           Array.from({ length: amostrasPorTalhao }, (_, aIdx) => {
             if (iniciarZerado) return 0;
-            const fatorSobrevivencia = Math.pow(0.76, fIdx);
-            const variacaoTalhao = 1 + ((tIdx % 4) - 1.5) * 0.14;
-            const base = (12 + ((tIdx + aIdx) % 5)) * variacaoTalhao;
-            return Math.max(1, Math.round(base * fatorSobrevivencia));
+            const isEgg = fIdx === 0;
+            const isAdult = fIdx === qtdFases - 1;
+            if (isEgg) {
+              return 2 + ((tIdx * 3 + aIdx * 2) % 7);
+            }
+            if (isAdult) {
+              return 1 + ((tIdx + aIdx) % 4);
+            }
+            return (tIdx + fIdx + aIdx) % 3 === 0 ? 1 + ((aIdx + fIdx) % 3) : 0;
           }),
       );
-
-      // Garante L_x >= L_{x+1} na geração realista
-      if (!iniciarZerado) {
-        for (let aIdx = 0; aIdx < amostrasPorTalhao; aIdx++) {
-          for (let fIdx = 1; fIdx < qtdFases; fIdx++) {
-            if (contagensPorFase[fIdx][aIdx] >= contagensPorFase[fIdx - 1][aIdx]) {
-              contagensPorFase[fIdx][aIdx] = Math.max(
-                1,
-                contagensPorFase[fIdx - 1][aIdx] - 1,
-              );
-            }
-          }
-        }
-      }
 
       return {
         numeroTalhao: tIdx + 1,

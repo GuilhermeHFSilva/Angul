@@ -16,38 +16,46 @@ export function computeLifeTableForPlot(
   plot: PlotData,
   stages: string[],
   useSpreadsheet100rx = false,
+  referenceL0Plot1?: number,
 ): PlotLifeTable {
   const numStages = stages.length;
-  const lxTotals = stages.map((_, idx) => sumStageSamples(plot, idx));
+  const somas = stages.map((_, idx) => sumStageSamples(plot, idx));
+
+  // Coorte viva acumulada ao entrar no estágio x (fórmula SUM(M3:M8) da planilha dados.xlsx)
+  const lxTotals: number[] = Array(numStages).fill(0);
+  let running = 0;
+  for (let i = numStages - 1; i >= 0; i--) {
+    running += somas[i] ?? 0;
+    lxTotals[i] = running;
+  }
+
   const L0 = lxTotals[0] ?? 0;
   const adultSurvivors = lxTotals[numStages - 1] ?? 0;
+  const refL0 =
+    useSpreadsheet100rx && referenceL0Plot1 && referenceL0Plot1 > 0
+      ? referenceL0Plot1
+      : L0;
 
   const rows: StageLifeRow[] = [];
   let kTotal = 0;
   let maiorK = -Infinity;
   let maiorKStageIndex = 0;
+  let stdLxCurrent = L0 > 0 ? 1000 : 0;
 
   for (let i = 0; i < numStages; i++) {
     const isAdult = i === numStages - 1;
+    const soma = somas[i] ?? 0;
     const Lx = lxTotals[i] ?? 0;
     const nextLx = !isAdult ? (lxTotals[i + 1] ?? 0) : 0;
     const dx = !isAdult ? Lx - nextLx : 0;
     const lx = L0 > 0 ? (100 * Lx) / L0 : 0;
-    const hundredQx = !isAdult && Lx > 0 ? (dx / Lx) * 100 : 0;
-
-    let hundredRx = 0;
-    if (!isAdult) {
-      if (useSpreadsheet100rx) {
-        const base = i === 0 ? L0 : (lxTotals[i - 1] ?? 0);
-        hundredRx = base > 0 ? (dx / base) * 100 : 0;
-      } else {
-        hundredRx = L0 > 0 ? (dx / L0) * 100 : 0;
-      }
-    }
-
+    const hundredQx = !isAdult && Lx > 0 ? (dx * 100) / Lx : 0;
+    const hundredRx = !isAdult && refL0 > 0 ? (dx * 100) / refL0 : 0;
     const Sx = !isAdult && Lx > 0 && nextLx > 0 ? nextLx / Lx : 0;
     const kx =
-      !isAdult && Lx > 0 && nextLx > 0 ? Math.log10(Lx) - Math.log10(nextLx) : 0;
+      !isAdult && Lx > 0 && nextLx > 0
+        ? Math.log10(Lx) - Math.log10(nextLx)
+        : 0;
 
     if (!isAdult) {
       kTotal += kx;
@@ -57,13 +65,16 @@ export function computeLifeTableForPlot(
       }
     }
 
-    const stdLx = L0 > 0 ? (1000 * Lx) / L0 : 0;
-    const stdNextLx = !isAdult && L0 > 0 ? (1000 * nextLx) / L0 : 0;
-    const stdDx = !isAdult ? stdLx - stdNextLx : 0;
+    const stdLx = stdLxCurrent;
+    const stdDx = !isAdult && Lx > 0 ? (stdLx * dx) / Lx : 0;
+    if (!isAdult) {
+      stdLxCurrent = stdLx - stdDx;
+    }
 
     rows.push({
       stageIndex: i,
       stageName: stages[i],
+      soma,
       Lx,
       dx,
       lx,
@@ -111,8 +122,12 @@ export function computeMeanLifeTable(
   stages: string[],
   useSpreadsheet100rx = false,
 ): MeanLifeTableResult {
+  const firstL0 =
+    plots.length > 0
+      ? computeLifeTableForPlot(plots[0], stages, false).L0
+      : 0;
   const plotTables = plots.map((p) =>
-    computeLifeTableForPlot(p, stages, useSpreadsheet100rx),
+    computeLifeTableForPlot(p, stages, useSpreadsheet100rx, firstL0),
   );
   const n = plotTables.length;
   const numStages = stages.length;
@@ -142,6 +157,7 @@ export function computeMeanLifeTable(
   const meanDxs: number[] = [];
   const epDxs: number[] = [];
   const meanStdLxs: number[] = [];
+  const dpStdLxs: number[] = [];
   const epStdLxs: number[] = [];
   const meanStdDxs: number[] = [];
   const epStdDxs: number[] = [];
@@ -166,6 +182,7 @@ export function computeMeanLifeTable(
     const mStdL = mean(stdLVals);
     const sStdL = sampleStdDev(stdLVals);
     meanStdLxs.push(mStdL);
+    dpStdLxs.push(sStdL);
     epStdLxs.push(sStdL / Math.sqrt(n));
 
     const mStdD = mean(stdDVals);
@@ -174,8 +191,8 @@ export function computeMeanLifeTable(
     epStdDxs.push(sStdD / Math.sqrt(n));
   }
 
-  const meanL0 = meanLxs[0] ?? 0;
-  const meanLFinal = meanLxs[numStages - 1] ?? 0;
+  const meanStdL0 = meanStdLxs[0] ?? 0;
+  const meanStdLFinal = meanStdLxs[numStages - 1] ?? 0;
   const rows: MeanLifeRow[] = [];
 
   let kTotalMedio = 0;
@@ -186,30 +203,25 @@ export function computeMeanLifeTable(
 
   for (let i = 0; i < numStages; i++) {
     const isAdult = i === numStages - 1;
-    const mL = meanLxs[i] ?? 0;
-    const nextML = !isAdult ? (meanLxs[i + 1] ?? 0) : 0;
-    const mD = !isAdult ? (meanDxs[i] ?? 0) : 0;
-    const meanLxPct = meanL0 > 0 ? (100 * mL) / meanL0 : 0;
-    const hundredQx = !isAdult && mL > 0 ? (mD / mL) * 100 : 0;
+    const mStdL = meanStdLxs[i] ?? 0;
+    const nextMStdL = !isAdult ? (meanStdLxs[i + 1] ?? 0) : 0;
+    const mStdD = !isAdult ? (meanStdDxs[i] ?? 0) : 0;
 
-    let hundredRx = 0;
-    if (!isAdult) {
-      if (useSpreadsheet100rx) {
-        const base = i === 0 ? meanL0 : (meanLxs[i - 1] ?? 0);
-        hundredRx = base > 0 ? (mD / base) * 100 : 0;
-      } else {
-        hundredRx = meanL0 > 0 ? (mD / meanL0) * 100 : 0;
-      }
-    }
-
-    const Sx = !isAdult && mL > 0 && nextML > 0 ? nextML / mL : 0;
+    const meanLxPct = meanStdL0 > 0 ? (100 * mStdL) / meanStdL0 : 0;
+    const hundredQx = !isAdult && mStdL > 0 ? (mStdD * 100) / mStdL : 0;
+    const hundredRx = !isAdult && meanStdL0 > 0 ? (mStdD * 100) / meanStdL0 : 0;
+    const Sx = !isAdult && mStdL > 0 && nextMStdL > 0 ? nextMStdL / mStdL : 0;
     const kx =
-      !isAdult && mL > 0 && nextML > 0 ? Math.log10(mL) - Math.log10(nextML) : 0;
+      !isAdult && hundredQx < 100
+        ? -Math.log10(Math.max(1e-12, 1 - hundredQx / 100))
+        : 0;
 
     const denomMI = 100 - hundredQx;
-    const MIx = !isAdult && denomMI > 1e-9 ? meanLFinal * (hundredQx / denomMI) : 0;
-    const percentMIx = !isAdult && meanL0 > 0 ? (MIx / meanL0) * 100 : 0;
-    const popIncreasePct = !isAdult && Sx > 1e-9 ? (1 / Sx - 1) * 100 : 0;
+    const MIx =
+      !isAdult && denomMI > 1e-9 ? meanStdLFinal * (hundredQx / denomMI) : 0;
+    const percentMIx = !isAdult && meanStdL0 > 0 ? (MIx / meanStdL0) * 100 : 0;
+    const popIncreasePct =
+      !isAdult && denomMI > 1e-9 ? (hundredQx / denomMI) * 100 : 0;
 
     if (!isAdult) {
       kTotalMedio += kx;
@@ -226,14 +238,15 @@ export function computeMeanLifeTable(
     rows.push({
       stageIndex: i,
       stageName: stages[i],
-      meanLx: mL,
+      meanLx: meanLxs[i],
       epLx: epLxs[i],
       dpLx: dpLxs[i],
-      meanDx: mD,
+      meanDx: meanDxs[i],
       epDx: epDxs[i],
-      meanStdLx: meanStdLxs[i],
+      meanStdLx: mStdL,
       epStdLx: epStdLxs[i],
-      meanStdDx: meanStdDxs[i],
+      dpStdLx: dpStdLxs[i],
+      meanStdDx: mStdD,
       epStdDx: epStdDxs[i],
       meanLxPct,
       hundredQx,
@@ -250,14 +263,15 @@ export function computeMeanLifeTable(
   const mortVals = plotTables.map((t) => t.totalMortalityPct);
   const mortalidadeTotalMediaPct = mean(mortVals);
   const epMortalidadeTotalPct = sampleStdDev(mortVals) / Math.sqrt(n);
-  const sobrevivenciaGlobalPct = meanL0 > 0 ? (meanLFinal / meanL0) * 100 : 0;
+  const sobrevivenciaGlobalPct =
+    meanStdL0 > 0 ? (meanStdLFinal / meanStdL0) * 100 : 0;
 
   return {
     rows,
     nTalhoes: n,
-    meanL0,
-    meanAdults: meanLFinal,
-    meanTotalDx: meanL0 - meanLFinal,
+    meanL0: meanStdL0,
+    meanAdults: meanStdLFinal,
+    meanTotalDx: meanStdL0 - meanStdLFinal,
     mortalidadeTotalMediaPct,
     epMortalidadeTotalPct,
     sobrevivenciaGlobalPct,
@@ -278,8 +292,9 @@ export function computeCriticalStageSummary(
   const immatureCount = Math.max(0, stages.length - 1);
   if (plots.length < 2 || immatureCount === 0) return null;
 
+  const firstL0 = computeLifeTableForPlot(plots[0], stages, false).L0;
   const tables = plots.map((p) =>
-    computeLifeTableForPlot(p, stages, useSpreadsheet100rx),
+    computeLifeTableForPlot(p, stages, useSpreadsheet100rx, firstL0),
   );
   const x = tables.map((t) => t.kTotal);
   const xMean = mean(x);

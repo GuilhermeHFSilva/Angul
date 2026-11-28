@@ -49,12 +49,12 @@ import { LifeTableService } from '../life-table.service';
                     </div>
                   </td>
                   <td class="mono">
-                    {{ row.meanLx | number: '1.2-2' }} ± {{ row.epLx | number: '1.2-2' }}
+                    {{ row.meanStdLx | number: '1.2-2' }} ± {{ row.epStdLx | number: '1.2-2' }}
                   </td>
                   <td class="mono">
-                    {{ row.isAdult ? '—' : (row.meanDx | number: '1.2-2') + ' ± ' + (row.epDx | number: '1.2-2') }}
+                    {{ row.isAdult ? '—' : (row.meanStdDx | number: '1.2-2') + ' ± ' + (row.epStdDx | number: '1.2-2') }}
                   </td>
-                  <td class="mono">{{ row.dpLx | number: '1.2-2' }}</td>
+                  <td class="mono">{{ row.dpStdLx | number: '1.2-2' }}</td>
                   <td class="mono">{{ row.meanLxPct | number: '1.2-2' }}%</td>
                   <td class="mono">{{ row.isAdult ? '—' : (row.hundredQx | number: '1.2-2') + '%' }}</td>
                   <td class="mono">{{ row.isAdult ? '—' : (row.hundredRx | number: '1.2-2') + '%' }}</td>

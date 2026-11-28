@@ -15,6 +15,7 @@ export interface UsuarioModel {
   id: number;
   nome: string;
   email: string;
+  creaRegistro?: string | null;
   cargo: string;
   instituicao: string;
   criadoEm?: string;
@@ -23,8 +24,11 @@ export interface UsuarioModel {
 export interface AreaExperimentalModel {
   id: string;
   nome: string;
+  nomeCurto: string;
   subtitulo: string;
   localizacao: string;
+  dmsLat: string;
+  dmsLng: string;
   hectares: number;
   latCentro: number;
   lngCentro: number;
@@ -42,6 +46,7 @@ export interface PragaModel {
   nomeCientifico: string;
   ordemTaxonomica: string;
   familiaTaxonomica: string;
+  faseCriticaTipica?: string | null;
   severidade: SeveridadePraga;
   descricaoDano: string;
   icone: string;
@@ -60,11 +65,22 @@ export interface CulturaModel {
   pragas: PragaModel[];
 }
 
+export interface FaseCenarioModel {
+  codigoFase: string;
+  label: string;
+  ordem: number;
+  isInitial: boolean;
+  isTerminal: boolean;
+  isNymph: boolean;
+}
+
 export interface PontoAmostralModel {
   indiceAmostra: number;
   codigoAmostra: string;
   latitude: number;
   longitude: number;
+  dataHoraColeta?: string;
+  observacao?: string | null;
 }
 
 export interface TalhaoModel {
@@ -93,11 +109,14 @@ export interface CenarioAnaliticoModel {
   pragaNome: string;
   pragaCientifico?: string;
   pragaIcone?: string;
+  areaExperimentalId?: string | null;
   observacoes: string;
+  ativo: boolean;
   usar100rxPlanilha: boolean;
   criadoEm: string;
   atualizadoEm: string;
   fases: string[];
+  fasesMeta?: FaseCenarioModel[];
   talhoes: TalhaoModel[];
 }
 
@@ -159,6 +178,7 @@ export interface CalcularAnaliseDTO {
 export interface StageLifeRow {
   stageIndex: number;
   stageName: string;
+  soma: number;
   Lx: number;
   dx: number;
   lx: number;
@@ -194,6 +214,7 @@ export interface MeanLifeRow {
   epDx: number;
   meanStdLx: number;
   epStdLx: number;
+  dpStdLx: number;
   meanStdDx: number;
   epStdDx: number;
   meanLxPct: number;
