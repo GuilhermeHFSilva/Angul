@@ -3,7 +3,6 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { LifeTableService } from '../life-table.service';
 import { MapaColetaComponent } from './mapa-coleta.component';
-import { sumStageSamples } from '../life-table.math';
 
 @Component({
   selector: 'app-coleta-dados',
@@ -66,7 +65,8 @@ import { sumStageSamples } from '../life-table.math';
             <div>
               <h3>1. Coleta de Amostras (Matriz por Talhão e Fase)</h3>
               <p>
-                Edite as contagens individuais por ponto amostral. A soma L<sub>x</sub> = ∑ A<sub>j</sub> e todos os indicadores recalculam instantaneamente.
+                Edite as contagens individuais por ponto amostral. A soma da fase (∑ A<sub>j</sub>) e a coorte acumulada
+                L<sub>x</sub> (soma da fase x até o adulto) recalculam instantaneamente.
               </p>
             </div>
             <div class="plot-actions">
@@ -93,7 +93,7 @@ import { sumStageSamples } from '../life-table.math';
                 (click)="lifeTable.selectedPlotIndex.set(i)"
               >
                 <span>{{ t.nomeTalhao }}</span>
-                <small class="mono">L₀={{ somaFase(t, 0) }}</small>
+                <small class="mono">L₀={{ coorteAcumulada(t, 0) }}</small>
               </button>
             }
           </div>
@@ -112,8 +112,8 @@ import { sumStageSamples } from '../life-table.math';
                         </small>
                       </th>
                     }
-                    <th class="sum-col">Soma (L<sub>x</sub>)</th>
-                    <th class="var-col">Var. Fase</th>
+                    <th class="sum-col">Soma da Fase</th>
+                    <th class="sum-col">L<sub>x</sub> (Acumulado)</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -138,14 +138,8 @@ import { sumStageSamples } from '../life-table.math';
                       <td class="sum-cell mono">
                         {{ somaFase(talhao, fIdx) }}
                       </td>
-                      <td class="var-cell mono">
-                        @if (fIdx < cenario.fases.length - 1) {
-                          <span [class.neg-var]="variacaoPct(talhao, fIdx) < 0">
-                            {{ variacaoPct(talhao, fIdx) | number: '1.1-1' }}%
-                          </span>
-                        } @else {
-                          <span class="final-lbl">Final</span>
-                        }
+                      <td class="sum-cell mono">
+                        {{ coorteAcumulada(talhao, fIdx) }}
                       </td>
                     </tr>
                   }
@@ -156,7 +150,7 @@ import { sumStageSamples } from '../life-table.math';
             @if (lifeTable.selectedPlotLifeTable(); as plotTable) {
               <div class="plot-kpis">
                 <div class="kpi-mini">
-                  <small>TOTAL DE OVOS INICIAIS (L₀)</small>
+                  <small>COORTE INICIAL (L₀)</small>
                   <strong class="mono">{{ plotTable.L0 }}</strong>
                 </div>
                 <div class="kpi-mini">
@@ -352,16 +346,6 @@ import { sumStageSamples } from '../life-table.math';
       color: var(--accent-green);
     }
 
-    .neg-var {
-      color: var(--accent-terra);
-      font-weight: 600;
-    }
-
-    .final-lbl {
-      color: var(--text-soft);
-      font-size: 11px;
-    }
-
     .plot-kpis {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
@@ -409,11 +393,13 @@ export class ColetaDadosComponent {
     return row.reduce((acc, v) => acc + Math.max(0, Number(v) || 0), 0);
   }
 
-  public variacaoPct(talhao: { contagensPorFase: number[][] }, fIdx: number): number {
-    const atual = sumStageSamples(talhao as never, fIdx);
-    const prox = sumStageSamples(talhao as never, fIdx + 1);
-    if (atual <= 0) return 0;
-    return ((prox - atual) / atual) * 100;
+  /** Lₓ da planilha dados.xlsx: soma das fases x..adulto (ex.: N3 = SUM(M3:M8)). */
+  public coorteAcumulada(talhao: { contagensPorFase: number[][] }, fIdx: number): number {
+    let total = 0;
+    for (let i = fIdx; i < talhao.contagensPorFase.length; i++) {
+      total += this.somaFase(talhao, i);
+    }
+    return total;
   }
 
   public onCellChange(fIdx: number, aIdx: number, val: number): void {

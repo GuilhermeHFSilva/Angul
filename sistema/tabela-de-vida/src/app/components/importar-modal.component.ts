@@ -10,6 +10,12 @@ import { FormsModule } from '@angular/forms';
 import { LifeTableService } from '../life-table.service';
 import { ImportMode } from '../life-table.models';
 import { parseTabularImportText } from '../life-table.math';
+import {
+  ACCEPT_ARQUIVOS_PLANILHA,
+  AbaPlanilha,
+  lerArquivoPlanilha,
+  planilhaParaTextoImportacao,
+} from '../planilha-import';
 
 @Component({
   selector: 'app-importar-modal',
@@ -22,7 +28,7 @@ import { parseTabularImportText } from '../life-table.math';
           <div>
             <h3>Importar / Colar Matriz de Contagens (Excel, Calc, TSV / CSV)</h3>
             <p>
-              Cole diretamente células copiadas de planilhas separadas por tabulação, ponto-e-vírgula ou espaços.
+              Carregue um arquivo CSV, TSV ou XLSX, ou cole células copiadas de planilhas separadas por tabulação, ponto-e-vírgula ou espaços.
             </p>
           </div>
           <button type="button" class="close-btn" (click)="closed.emit()">✕</button>
@@ -52,9 +58,45 @@ import { parseTabularImportText } from '../life-table.math';
             }
           </div>
 
+          <div class="file-bar">
+            <input
+              #fileInput
+              type="file"
+              class="file-hidden"
+              [accept]="acceptArquivos"
+              (change)="onArquivoSelecionado(fileInput)"
+            />
+            <button
+              type="button"
+              class="btn btn-primary btn-sm"
+              [disabled]="lendoArquivo()"
+              (click)="fileInput.click()"
+            >
+              {{ lendoArquivo() ? 'Lendo arquivo...' : 'Carregar Arquivo (CSV / TSV / XLSX)' }}
+            </button>
+            @if (arquivoNome()) {
+              <span class="file-name mono" [title]="arquivoNome()">{{ arquivoNome() }}</span>
+            }
+            @if (abas().length > 1) {
+              <label class="sheet-label">
+                Aba:
+                <select
+                  class="plot-select"
+                  [ngModel]="abaSelecionada()"
+                  (ngModelChange)="selecionarAba($event)"
+                >
+                  @for (aba of abas(); track $index) {
+                    <option [ngValue]="$index">{{ aba.nome }}</option>
+                  }
+                </select>
+              </label>
+            }
+          </div>
+
           <div class="helper-bar">
             <span class="hint">
               Para múltiplos talhões, separe os blocos com uma linha em branco ou <code># Talhão N</code>.
+              Arquivos no leiaute do <code>dados.xlsx</code> são reconhecidos automaticamente (as colunas soma, lx, dx… são ignoradas).
             </span>
             <button type="button" class="btn btn-sm" (click)="preencherExemplo()">
               Preencher Exemplo de Teste
@@ -75,6 +117,11 @@ import { parseTabularImportText } from '../life-table.math';
                 {{ previewBlocks()[0].stages.length }} fase(s) ·
                 {{ previewBlocks()[0].matrix[0]?.length || 0 }} amostras
               </span>
+              @if (previewBlocks().length > 1 && mode === 'single') {
+                <span class="mode-hint">
+                  No modo "talhão específico" apenas o primeiro bloco é importado. Use "Substituir" ou "Adicionar" para trazer todos.
+                </span>
+              }
             } @else {
               <span class="badge badge-neutral">
                 Cole os dados acima para pré-visualizar a estrutura reconhecida.
@@ -183,6 +230,50 @@ import { parseTabularImportText } from '../life-table.math';
       font-size: 12px;
     }
 
+    .file-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px dashed var(--border-strong);
+      background: #fcfaf6;
+    }
+
+    .file-hidden {
+      display: none;
+    }
+
+    .file-name {
+      font-size: 12px;
+      color: var(--text-muted);
+      max-width: 280px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .sheet-label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .preview-status {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 6px;
+    }
+
+    .mode-hint {
+      font-size: 12px;
+      color: #8a6200;
+    }
+
     .helper-bar {
       display: flex;
       justify-content: space-between;
@@ -241,6 +332,54 @@ export class ImportarModalComponent {
   public readonly previewBlocks = computed(() =>
     parseTabularImportText(this.rawTextSig()),
   );
+
+  public readonly acceptArquivos = ACCEPT_ARQUIVOS_PLANILHA;
+  public readonly lendoArquivo = signal<boolean>(false);
+  public readonly arquivoNome = signal<string>('');
+  public readonly abas = signal<AbaPlanilha[]>([]);
+  public readonly abaSelecionada = signal<number>(0);
+
+  public async onArquivoSelecionado(input: HTMLInputElement): Promise<void> {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    this.lendoArquivo.set(true);
+    this.errorMsg.set(null);
+    try {
+      const abas = await lerArquivoPlanilha(file);
+      // Seleciona a primeira aba que contenha ao menos um bloco reconhecível.
+      const idx = Math.max(
+        0,
+        abas.findIndex(
+          (a) => parseTabularImportText(planilhaParaTextoImportacao(a.linhas)).length > 0,
+        ),
+      );
+      this.arquivoNome.set(file.name);
+      this.abas.set(abas);
+      this.selecionarAba(idx);
+      if (!this.rawText.trim()) {
+        this.errorMsg.set(
+          'Nenhuma matriz de contagens foi reconhecida no arquivo. Verifique se há uma coluna de fases seguida dos valores por amostra.',
+        );
+      }
+    } catch (err) {
+      this.abas.set([]);
+      this.arquivoNome.set('');
+      this.errorMsg.set(
+        err instanceof Error ? err.message : 'Não foi possível ler o arquivo selecionado.',
+      );
+    } finally {
+      this.lendoArquivo.set(false);
+    }
+  }
+
+  public selecionarAba(idx: number): void {
+    const aba = this.abas()[idx];
+    if (!aba) return;
+    this.abaSelecionada.set(idx);
+    this.rawText = planilhaParaTextoImportacao(aba.linhas);
+  }
 
   ngDoCheck(): void {
     if (this.rawTextSig() !== this.rawText) {

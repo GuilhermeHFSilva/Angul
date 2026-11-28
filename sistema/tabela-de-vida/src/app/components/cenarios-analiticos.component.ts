@@ -174,7 +174,7 @@ import { sumStageSamples } from '../life-table.math';
 
                   <!-- Prévia das Somas Lx por Talhão e Fase -->
                   <div class="preview-header">
-                    <span>Prévia da Densidade Populacional (L<sub>x</sub> = ∑ Amostras)</span>
+                    <span>Prévia das Contagens por Fase (Soma = ∑ Amostras)</span>
                     <div class="tab-shortcuts">
                       <button type="button" class="btn btn-sm" (click)="irParaAba(c.id, 1)">
                         1. Coleta & Amostras

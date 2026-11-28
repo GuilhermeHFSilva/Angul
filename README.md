@@ -24,7 +24,7 @@ Plataforma Full-Stack desenvolvida para a disciplina **Desenvolvimento de Softwa
 - **RF006** — Coleta & Amostras (Aba 1): Gestão dinâmica de fases (`cenario_fases`), talhões e matriz editável por ponto amostral (`PATCH /api/cenarios/:id/talhoes/:num/contagem`).
 - **RF007** — Georreferenciamento Leaflet 1.9 nas 4 Áreas Experimentais da UniRV (Faz. Fontes do Saber, CTC Comigo, Ensaios a Campo Área 1 e Área 2).
 - **RF008** — Realocação espacial de talhão por clique no mapa (`POST /api/cenarios/:id/talhoes/:num/mover-regiao`) e edição fina de coordenadas GPS (lat/lng).
-- **RF009** — Importação de matrizes TSV / CSV / Excel (`ImportarModalComponent`) nos modos substituir, acrescentar ou talhão único.
+- **RF009** — Importação de matrizes por colagem ou upload de arquivo `.csv` / `.tsv` / `.xlsx` (leitor próprio, sem dependências, reconhece o leiaute do `dados.xlsx` e permite escolher a aba) nos modos substituir, acrescentar ou talhão único (`ImportarModalComponent`, `planilha-import.ts`).
 - **RF010** — Tabela de Vida Ecológica por Talhão (Aba 2): $L_x, d_x, l_x, 100q_x, 100r_x$ (com alternância para referência estática da planilha `dados.xlsx`), $S_x, k_x$ e Tabela Padronizada Base 1.000.
 - **RF011** — Tabela de Vida Média dos Talhões (Base 1.000 com DP e EP) & Mortalidade Indispensável ($MI_x$ e $\%MI_x$) (Aba 3).
 

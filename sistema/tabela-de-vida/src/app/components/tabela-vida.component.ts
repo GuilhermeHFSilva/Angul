@@ -143,6 +143,7 @@ import { LifeTableService } from '../life-table.service';
           <div class="card formula-box">
             <h4>Memorial de Fórmulas Ecológicas</h4>
             <div class="formulas-grid mono">
+              <div>Lₓ = ∑ Somas das fases x … Adulto</div>
               <div>dₓ = Lₓ − Lₓ₊₁</div>
               <div>lₓ = (Lₓ / L₀) × 100</div>
               <div>100qₓ = (dₓ / Lₓ) × 100</div>
